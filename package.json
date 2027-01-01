@@ -1,12 +1,13 @@
 {
   "name": "hermes-drop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Hermes Drop - Mensajería geolocalizada sin login, con rango, expiración y clave opcional.",
   "main": "backend/server.js",
   "type": "module",
   "scripts": {
-    "dev": "node backend/server.js",
-    "start": "node backend/server.js"
+    "dev": "node --watch backend/server.js",
+    "start": "node backend/server.js",
+    "pm2": "pm2 start ecosystem.config.cjs --env production"
   },
   "keywords": [
     "hermes-drop",
@@ -20,6 +21,7 @@
   "license": "MIT",
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -27,5 +29,7 @@
     "morgan": "^1.10.0",
     "pg": "^8.13.1"
   },
-  "devDependencies": {}
+  "engines": {
+    "node": ">=18"
+  }
 }

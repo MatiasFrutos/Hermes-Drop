@@ -1,0 +1,21 @@
+{
+  "name": "Hermes Drop",
+  "short_name": "Hermes Drop",
+  "description": "Mensajes que solo se abren cuando estás en el lugar correcto.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#faf9f5",
+  "theme_color": "#c2603f",
+  "icons": [
+    { "src": "/public/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/public/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/public/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Nuevo Drop", "url": "/?v=create" },
+    { "name": "Buscar cercanos", "url": "/?v=explore" }
+  ]
+}

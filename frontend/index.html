@@ -1,387 +1,361 @@
-<!-- Hermes Drop · Mensajería geolocalizada sin login -->
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="description" content="Hermes Drop - Mensajes que solo se desbloquean cuando estás en el lugar correcto." />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Hermes Drop: mensajes que solo se abren cuando estás en el lugar correcto. Sin cuentas." />
+  <meta name="theme-color" content="#faf9f5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Hermes Drop" />
 
   <title>Hermes Drop</title>
 
-  <link rel="icon" href="./public/hermes-logo.svg" type="image/svg+xml" />
-  <link rel="icon" href="./public/hermes-icon.png" type="image/png" />
-  <link rel="apple-touch-icon" href="./public/hermes-icon.png" />
-
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" />
-
-  <link rel="stylesheet" href="./src/css/app.css" />
+  <link rel="icon" href="/public/hermes-logo.svg" type="image/svg+xml" />
+  <link rel="icon" href="/public/icons/icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="/public/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
 
   <script>
-    try {
-      document.documentElement.setAttribute("data-theme", localStorage.getItem("hermes:theme") === "light" ? "light" : "dark");
-    } catch (e) {
-      document.documentElement.setAttribute("data-theme", "dark");
-    }
+    (function () {
+      var theme = "system", accent = 0;
+      try {
+        theme = JSON.parse(localStorage.getItem("hermes:theme-mode") || '"system"');
+        accent = JSON.parse(localStorage.getItem("hermes:accent-index") || "0");
+      } catch (e) {}
+      var dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.documentElement.dataset.accent = String(accent);
+    })();
   </script>
+
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="/src/css/app.css" />
 </head>
 
 <body>
-  <div class="hd-app-shell">
-    <header class="hd-header">
-      <a class="hd-brand" href="#top" aria-label="Hermes Drop">
-        <span class="hd-brand__mark"><img src="./public/hermes-logo.svg" alt="" /></span>
-        <span class="hd-brand__name">Hermes Drop</span>
-      </a>
+  <div class="app" id="app" data-view="create">
+    <aside class="side">
+      <header class="top">
+        <a class="brand" href="/" aria-label="Hermes Drop, inicio">
+          <img src="/public/hermes-logo.svg" width="34" height="34" alt="" />
+          <span>Hermes Drop</span>
+        </a>
 
-      <nav class="hd-nav" aria-label="Navegación principal">
-        <a href="#crear" data-nav><span>01</span>Crear</a>
-        <a href="#explorar" data-nav><span>02</span>Explorar</a>
-        <a href="#mapa" data-nav><span>03</span>Mapa</a>
-        <a href="#mis" data-nav><span>04</span>Mis Drops</a>
-        <i class="hd-nav__bar" aria-hidden="true"></i>
+        <div class="top__actions">
+          <button class="status" id="locationChip" type="button" title="Actualizar mi ubicación">
+            <i data-i="pin"></i><span id="locationText">Ubicación</span>
+          </button>
+          <button class="icon-btn only-desktop" id="paletteButton" type="button" title="Comandos (Ctrl+K)" aria-label="Abrir comandos"><i data-i="command"></i></button>
+          <button class="icon-btn" id="themeToggle" type="button" title="Cambiar tema" aria-label="Cambiar tema"><i data-i="moon"></i></button>
+        </div>
+      </header>
+
+      <nav class="tabs" aria-label="Secciones">
+        <button type="button" data-goto="create"><i data-i="plus"></i><span>Crear</span></button>
+        <button type="button" data-goto="explore"><i data-i="radar"></i><span>Explorar</span><b class="badge" id="nearbyBadge" hidden></b></button>
+        <button type="button" data-goto="map" class="only-mobile"><i data-i="map"></i><span>Mapa</span></button>
+        <button type="button" data-goto="mine"><i data-i="inbox"></i><span>Mis Drops</span></button>
+        <button type="button" data-goto="tools"><i data-i="sliders"></i><span>Más</span></button>
       </nav>
 
-      <div class="hd-header__status" id="locationStatus">
-        <i data-lucide="map-pin"></i>
-        <span>Ubicación pendiente</span>
-      </div>
-    </header>
-
-    <main class="hd-main" id="top">
-      <section class="hd-board">
-        <section class="hd-board__intro">
-          <div class="hd-intro">
-            <span class="hd-hero__badge">Sin login · Sin registro · Solo ubicación</span>
-
-            <h2 aria-label="Mensajes que se leen solo en el lugar correcto.">
-              <span class="w" style="--d:0"><span>Mensajes</span></span>
-              <span class="w" style="--d:1"><span>que</span></span>
-              <span class="w" style="--d:2"><span>se</span></span>
-              <span class="w" style="--d:3"><span>leen</span></span>
-              <span class="w em" style="--d:4"><span>solo</span></span>
-              <span class="w em" style="--d:5"><span>en</span></span>
-              <span class="w em" style="--d:6"><span>el</span></span>
-              <span class="w em" style="--d:7"><span>lugar</span></span>
-              <span class="w em" style="--d:8"><span>correcto.</span></span>
-            </h2>
-
-            <p>
-              Creá un Drop con texto, emoji, foto opcional, radio de lectura, duración y clave.
-              El contenido se desbloquea cuando alguien llega físicamente al punto.
-            </p>
-
-            <div class="hd-intro-actions">
-              <button class="hd-btn hd-btn--primary" type="button" id="openCreateDropButton">
-                <i data-lucide="plus"></i>
-                Crear Drop
-              </button>
-
-              <button class="hd-btn hd-btn--secondary" type="button" id="findNearbyDropsButton">
-                <i data-lucide="scan-search"></i>
-                Buscar cercanos
-              </button>
-            </div>
+      <div class="views">
+        <!-- ============ CREAR ============ -->
+        <section class="view" data-view="create" aria-labelledby="createTitle">
+          <div class="view__head">
+            <h1 id="createTitle">Dejá un mensaje en un lugar.</h1>
+            <p>Solo se puede leer estando ahí. Sin cuentas, sin registro.</p>
           </div>
-        </section>
 
-        <div class="hd-marquee" aria-hidden="true">
-          <div class="hd-marquee__track">
-            <span>Anónimo</span><span>Rango definido</span><span>Duración limitada</span><span>Foto opcional</span><span>Clave opcional</span><span>Lectura única</span>
-            <span>Anónimo</span><span>Rango definido</span><span>Duración limitada</span><span>Foto opcional</span><span>Clave opcional</span><span>Lectura única</span>
-          </div>
-        </div>
+          <form class="form" id="createForm" novalidate>
+            <fieldset class="field">
+              <legend>Tipo</legend>
+              <div class="chips" id="kindChips"></div>
+            </fieldset>
 
-        <section class="hd-summary">
-          <div class="hd-summary__item"><i data-lucide="user-x"></i><div><strong>Anónimo</strong><span>No hay cuentas ni perfiles.</span></div></div>
-          <div class="hd-summary__item"><i data-lucide="locate-fixed"></i><div><strong>Rango</strong><span>Distancia máxima para leerlo.</span></div></div>
-          <div class="hd-summary__item"><i data-lucide="timer"></i><div><strong>Duración</strong><span>Tiempo antes de desaparecer.</span></div></div>
-          <div class="hd-summary__item"><i data-lucide="image"></i><div><strong>Foto opcional</strong><span>Adjuntá contexto visual.</span></div></div>
-        </section>
-
-        <section class="hd-workspace">
-          <article class="hd-panel hd-panel--form" id="crear">
-            <div class="hd-panel__header">
-              <div>
-                <span class="hd-kicker"><b>01</b>Nuevo mensaje</span>
-                <h3>Crear Drop</h3>
-              </div>
-            </div>
-
-            <form class="hd-form" id="createDropForm">
-              <div class="hd-form__group hd-loc-pick" id="locPick">
-                <label>Ubicación del Drop</label>
-                <div class="hd-loc-pick__tabs" role="tablist">
-                  <button type="button" class="is-active" data-loc-mode="gps"><i data-lucide="locate-fixed"></i> Mi ubicación</button>
-                  <button type="button" data-loc-mode="map"><i data-lucide="map-pinned"></i> Elegir en el mapa</button>
-                </div>
-                <span class="hd-loc-pick__info" id="locPickInfo">Se usará tu posición GPS al guardar.</span>
-              </div>
-
-              <div class="hd-form__group">
-                <label for="dropTitle">Título opcional</label>
-                <input id="dropTitle" name="title" type="text" maxlength="80" placeholder="Ej: Pista del parque" />
-              </div>
-
-              <div class="hd-form__group">
+            <div class="field">
+              <div class="field__row">
                 <label for="dropMessage">Mensaje</label>
-
-                <div class="hd-emoji-dock" aria-label="Emoticones rápidos">
-                  <div class="hd-emoji-dock__header">
-                    <span>
-                      <i data-lucide="smile-plus"></i>
-                      Reacciones rápidas
-                    </span>
-                    <small>Toque y queda pegado al mensaje</small>
-                  </div>
-
-                  <div class="hd-emoji-bar">
-                    <button type="button" data-emoji="📍" data-label="Ubicación" style="--i: 1;">
-                      <span>📍</span>
-                    </button>
-                    <button type="button" data-emoji="🔐" data-label="Clave" style="--i: 2;">
-                      <span>🔐</span>
-                    </button>
-                    <button type="button" data-emoji="🧭" data-label="Explorar" style="--i: 3;">
-                      <span>🧭</span>
-                    </button>
-                    <button type="button" data-emoji="👀" data-label="Mirada" style="--i: 4;">
-                      <span>👀</span>
-                    </button>
-                    <button type="button" data-emoji="🔥" data-label="Importante" style="--i: 5;">
-                      <span>🔥</span>
-                    </button>
-                    <button type="button" data-emoji="🎯" data-label="Objetivo" style="--i: 6;">
-                      <span>🎯</span>
-                    </button>
-                    <button type="button" data-emoji="🚀" data-label="Acción" style="--i: 7;">
-                      <span>🚀</span>
-                    </button>
-                    <button type="button" data-emoji="🕵️" data-label="Secreto" style="--i: 8;">
-                      <span>🕵️</span>
-                    </button>
-                    <button type="button" data-emoji="✅" data-label="Confirmado" style="--i: 9;">
-                      <span>✅</span>
-                    </button>
-                    <button type="button" data-emoji="⚠️" data-label="Atención" style="--i: 10;">
-                      <span>⚠️</span>
-                    </button>
-                    <button type="button" data-emoji="💎" data-label="Premium" style="--i: 11;">
-                      <span>💎</span>
-                    </button>
-                    <button type="button" data-emoji="🪽" data-label="Hermes" style="--i: 12;">
-                      <span>🪽</span>
-                    </button>
-                  </div>
-                </div>
-
-                <textarea id="dropMessage" name="message" rows="4" maxlength="1000" required placeholder="Escribí el mensaje que se desbloquea en el lugar correcto..."></textarea>
-                <small>Podés usar texto, emojis y una foto opcional. Máximo 1000 caracteres.</small>
+                <span class="counter" id="messageCounter">0 / 1000</span>
               </div>
-
-              <div class="hd-form__group">
-                <label for="dropImage">Foto opcional</label>
-
-                <label class="hd-file-zone" for="dropImage">
-                  <input id="dropImage" name="image" type="file" accept="image/png,image/jpeg,image/webp" />
-                  <span class="hd-file-zone__icon">
-                    <i data-lucide="image-plus"></i>
-                  </span>
-                  <span>
-                    <strong>Adjuntar imagen</strong>
-                    <small>JPG, PNG o WEBP. Máximo recomendado: 1 MB.</small>
-                  </span>
-                </label>
-
-                <div class="hd-image-preview" id="dropImagePreview" hidden>
-                  <img id="dropImagePreviewImg" alt="Vista previa de la foto adjunta" />
-                  <button class="hd-image-preview__remove" type="button" id="removeDropImageButton">
-                    <i data-lucide="x"></i>
-                    Quitar foto
-                  </button>
-                </div>
-              </div>
-
-              <div class="hd-form__row">
-                <div class="hd-form__group">
-                  <label for="dropRadius">Rango</label>
-                  <select id="dropRadius" name="radiusMeters">
-                    <option value="10">10 metros</option>
-                    <option value="25">25 metros</option>
-                    <option value="50" selected>50 metros</option>
-                    <option value="100">100 metros</option>
-                    <option value="250">250 metros</option>
-                    <option value="500">500 metros</option>
-                  </select>
-                  <small id="radiusHelp">Define qué tan cerca debe estar la persona para desbloquear el mensaje.</small>
-                </div>
-
-                <div class="hd-form__group">
-                  <label for="dropDuration">Duración</label>
-                  <select id="dropDuration" name="durationMinutes">
-                    <option value="15">15 minutos</option>
-                    <option value="60">1 hora</option>
-                    <option value="360">6 horas</option>
-                    <option value="1440" selected>24 horas</option>
-                    <option value="10080">7 días</option>
-                  </select>
-                  <small id="durationHelp">Cuando termina este tiempo, el Drop deja de estar disponible.</small>
-                </div>
-              </div>
-
-              <div class="hd-help-strip">
-                <div>
-                  <i data-lucide="locate-fixed"></i>
-                  <span><strong>Rango:</strong> si elegís 50 m, solo se lee dentro de esos 50 metros.</span>
-                </div>
-                <div>
-                  <i data-lucide="timer-reset"></i>
-                  <span><strong>Duración:</strong> pasado ese tiempo, el mensaje expira solo.</span>
-                </div>
-              </div>
-
-              <div class="hd-form__group">
-                <label for="dropKeyword">Palabra clave opcional</label>
-                <input id="dropKeyword" name="keyword" type="text" maxlength="80" placeholder="Ej: hermes" />
-                <small>Si cargás una clave, deben estar en el lugar y escribirla.</small>
-              </div>
-
-              <div class="hd-form__actions">
-                <button class="hd-btn hd-btn--primary" type="submit">
-                  <i data-lucide="save"></i>
-                  Guardar Drop
-                </button>
-
-                <button class="hd-btn hd-btn--ghost" type="reset">
-                  <i data-lucide="eraser"></i>
-                  Limpiar
-                </button>
-              </div>
-            </form>
-          </article>
-
-          <article class="hd-panel hd-panel--drops" id="explorar">
-            <div class="hd-panel__header hd-panel__header--inline">
-              <div>
-                <span class="hd-kicker"><b>02</b>Exploración</span>
-                <h3>Drops cercanos</h3>
-              </div>
-
-              <button class="hd-btn hd-btn--compact" type="button" id="refreshNearbyDropsButton">
-                <i data-lucide="refresh-cw"></i>
-                Actualizar
-              </button>
+              <textarea id="dropMessage" name="message" rows="4" maxlength="1000" required placeholder="Escribí lo que va a encontrar quien llegue…"></textarea>
+              <div class="quick" id="quickRow" aria-label="Plantillas y emojis"></div>
             </div>
 
-            <div class="hd-drop-list" id="nearbyDropsList">
-              <div class="hd-empty">
-                <i data-lucide="scan-line"></i>
-                <strong>Escaneo pendiente</strong>
-                <span>Presioná “Buscar cercanos” para detectar Drops en tu zona.</span>
+            <div class="field">
+              <label for="dropTitle">Título <small>opcional</small></label>
+              <input id="dropTitle" name="title" type="text" maxlength="80" placeholder="Ej: Pista del parque" autocomplete="off" />
+            </div>
+
+            <div class="field">
+              <span class="label">Foto <small>opcional</small></span>
+              <label class="file" for="dropImage" id="fileZone">
+                <input id="dropImage" type="file" accept="image/png,image/jpeg,image/webp" />
+                <i data-i="image"></i>
+                <span><strong>Adjuntar imagen</strong><small>Se comprime sola antes de subir.</small></span>
+              </label>
+              <div class="preview" id="imagePreview" hidden>
+                <img id="imagePreviewImg" alt="Vista previa de la foto" />
+                <div><span id="imagePreviewInfo"></span><button class="btn btn--ghost btn--sm" type="button" id="removeImage"><i data-i="x"></i>Quitar</button></div>
               </div>
             </div>
-          </article>
+
+            <fieldset class="field">
+              <legend>Dónde</legend>
+              <div class="segmented" id="locMode">
+                <button type="button" class="is-active" data-loc="gps"><i data-i="crosshair"></i>Mi ubicación</button>
+                <button type="button" data-loc="map"><i data-i="map"></i>Elegir en el mapa</button>
+              </div>
+              <small class="hint" id="locInfo">Se usa tu posición GPS al guardar.</small>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend>Radio de lectura</legend>
+              <div class="chips chips--eq" id="radiusChips"></div>
+              <small class="hint">Qué tan cerca hay que estar para abrirlo.</small>
+            </fieldset>
+
+            <div class="field-grid">
+              <fieldset class="field">
+                <legend>Duración</legend>
+                <div class="chips" id="durationChips"></div>
+              </fieldset>
+
+              <fieldset class="field">
+                <legend>Lecturas</legend>
+                <div class="chips" id="readsChips"></div>
+              </fieldset>
+            </div>
+
+            <div class="field">
+              <label for="dropKeyword">Palabra clave <small>opcional</small></label>
+              <div class="input-icon">
+                <i data-i="key"></i>
+                <input id="dropKeyword" name="keyword" type="text" maxlength="80" placeholder="Además de estar ahí, hay que saberla" autocomplete="off" autocapitalize="off" />
+              </div>
+            </div>
+
+            <div class="form__actions">
+              <button class="btn btn--primary btn--lg" type="submit" id="createSubmit"><i data-i="send"></i><span>Dejar Drop</span></button>
+              <button class="btn btn--ghost" type="reset">Limpiar</button>
+            </div>
+          </form>
         </section>
 
-        <section class="hd-map-section" id="mapa">
-          <div class="hd-panel__header hd-panel__header--inline">
-            <div>
-              <span class="hd-kicker"><b>03</b>Mapa</span>
-              <h3>Zona Hermes</h3>
-            </div>
-
-            <span class="hd-map-hint">Mové el mapa y explorá</span>
+        <!-- ============ EXPLORAR ============ -->
+        <section class="view" data-view="explore" aria-labelledby="exploreTitle" hidden>
+          <div class="view__head">
+            <h1 id="exploreTitle">¿Qué hay cerca?</h1>
+            <p id="statsLine">Buscá Drops que puedas abrir desde donde estás.</p>
           </div>
 
-          <div class="hd-map-wrap" id="mapWrap">
-            <div id="map" class="hd-map"></div>
+          <button class="btn btn--primary btn--lg btn--block" type="button" id="scanButton"><i data-i="radar"></i><span>Buscar Drops cercanos</span></button>
+
+          <form class="code-form" id="codeForm">
+            <label for="codeInput">¿Te pasaron un código?</label>
+            <div class="code-form__row">
+              <input id="codeInput" type="text" placeholder="HD-XXXXXX" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button class="btn" type="submit" id="codeSubmit"><i data-i="search"></i>Ver</button>
+            </div>
+          </form>
+
+          <div id="peekCard"></div>
+
+          <div class="list-head" id="nearbyHead" hidden>
+            <h2>Al alcance <span id="nearbyCount"></span></h2>
+            <div class="chips chips--sm" id="filterChips"></div>
+          </div>
+
+          <div class="list" id="nearbyList"></div>
+
+          <label class="switch-row">
+            <span><i data-i="bell"></i><span><strong>Alertas de cercanía</strong><small>Te avisa cuando entrás al radio de un Drop.</small></span></span>
+            <input type="checkbox" class="switch" data-alerts-toggle />
+          </label>
+        </section>
+
+        <!-- ============ MIS DROPS ============ -->
+        <section class="view" data-view="mine" aria-labelledby="mineTitle" hidden>
+          <div class="view__head">
+            <h1 id="mineTitle">Mis Drops</h1>
+            <p>Se guardan solo en este dispositivo.</p>
+          </div>
+
+          <div class="segmented" id="mineTabs">
+            <button type="button" class="is-active" data-mine-tab="created">Creados <b id="createdCount">0</b></button>
+            <button type="button" data-mine-tab="read">Leídos <b id="readCount">0</b></button>
+          </div>
+
+          <div class="list" id="mineList"></div>
+
+          <div class="row-actions">
+            <button class="btn btn--sm" type="button" id="exportData"><i data-i="download"></i>Exportar</button>
+            <button class="btn btn--sm" type="button" id="importData"><i data-i="upload"></i>Importar</button>
+            <input type="file" id="importFile" accept="application/json" hidden />
           </div>
         </section>
-      </section>
+
+        <!-- ============ MÁS / HERRAMIENTAS ============ -->
+        <section class="view" data-view="tools" aria-labelledby="toolsTitle" hidden>
+          <div class="view__head">
+            <h1 id="toolsTitle">Herramientas</h1>
+            <p>Ajustes y utilidades.</p>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="sun"></i>Apariencia</h2>
+            <div class="segmented" id="themeMode">
+              <button type="button" data-theme-mode="light"><i data-i="sun"></i>Claro</button>
+              <button type="button" data-theme-mode="dark"><i data-i="moon"></i>Oscuro</button>
+              <button type="button" data-theme-mode="system"><i data-i="phone"></i>Sistema</button>
+            </div>
+            <div class="swatches" id="accentSwatches" aria-label="Color de acento"></div>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="crosshair"></i>Mi posición</h2>
+            <dl class="facts" id="positionFacts">
+              <div><dt>Latitud</dt><dd data-pos="lat">—</dd></div>
+              <div><dt>Longitud</dt><dd data-pos="lng">—</dd></div>
+              <div><dt>Precisión</dt><dd data-pos="acc">—</dd></div>
+            </dl>
+            <div class="row-actions">
+              <button class="btn btn--sm" type="button" id="refreshPosition"><i data-i="refresh"></i>Actualizar</button>
+              <button class="btn btn--sm" type="button" id="copyPosition"><i data-i="copy"></i>Copiar coordenadas</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="ruler"></i>Medir distancia</h2>
+            <p>Marcá puntos en el mapa y sumamos los metros. Útil para elegir el radio.</p>
+            <button class="btn btn--sm" type="button" id="measureStart"><i data-i="ruler"></i>Empezar a medir</button>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="bell"></i>Alertas</h2>
+            <label class="switch-row switch-row--flat">
+              <span><span><strong>Alertas de cercanía</strong><small>Vibración y aviso al entrar al radio de un Drop.</small></span></span>
+              <input type="checkbox" class="switch" data-alerts-toggle />
+            </label>
+          </div>
+
+          <div class="card" id="installCard" hidden>
+            <h2><i data-i="phone"></i>Instalar la app</h2>
+            <p>Usá Hermes Drop a pantalla completa desde tu inicio.</p>
+            <button class="btn btn--primary btn--sm" type="button" id="installButton"><i data-i="download"></i>Instalar</button>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="command"></i>Atajos</h2>
+            <dl class="keys">
+              <div><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Comandos</dd></div>
+              <div><dt><kbd>N</kbd></dt><dd>Nuevo Drop</dd></div>
+              <div><dt><kbd>B</kbd></dt><dd>Buscar cercanos</dd></div>
+              <div><dt><kbd>T</kbd></dt><dd>Cambiar tema</dd></div>
+            </dl>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="trash"></i>Datos locales</h2>
+            <p>Borra tus Drops guardados, los mensajes leídos y las preferencias de este dispositivo.</p>
+            <button class="btn btn--danger btn--sm" type="button" id="clearData"><i data-i="trash"></i>Borrar datos locales</button>
+          </div>
+
+          <p class="foot">Hermes Drop · v0.2</p>
+        </section>
+      </div>
+    </aside>
+
+    <main class="stage" aria-label="Mapa">
+      <div id="map" class="map"></div>
+
+      <div class="map-tools">
+        <button type="button" id="mapLocate" title="Centrar en mí" aria-label="Centrar en mí"><i data-i="crosshair"></i></button>
+        <button type="button" id="mapLayer" title="Cambiar capa" aria-label="Cambiar capa del mapa"><i data-i="layers"></i></button>
+        <button type="button" id="mapMeasure" title="Medir distancia" aria-label="Medir distancia"><i data-i="ruler"></i></button>
+        <button type="button" id="mapFull" class="only-desktop" title="Pantalla completa" aria-label="Pantalla completa"><i data-i="maximize"></i></button>
+      </div>
+
+      <div class="map-banner" id="mapBanner" hidden>
+        <span id="mapBannerText"></span>
+        <button class="btn btn--primary btn--sm" type="button" id="mapBannerDone">Listo</button>
+      </div>
+
+      <div class="map-fallback" id="mapFallback" hidden>
+        <i data-i="map"></i><strong>No se pudo cargar el mapa</strong><span>El resto de la app funciona igual.</span>
+      </div>
     </main>
   </div>
 
-  <div class="hd-toast" id="toast" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <dialog class="hd-modal" id="unlockModal">
-    <form method="dialog" class="hd-modal__content" id="unlockDropForm">
-      <div class="hd-modal__header">
-        <div>
-          <span class="hd-kicker">
-            <i data-lucide="key-round"></i>
-            Drop protegido
-          </span>
-          <h3>Ingresá la palabra clave</h3>
-        </div>
-
-        <button class="hd-modal__close" type="button" id="closeUnlockModalButton" aria-label="Cerrar">
-          <i data-lucide="x"></i>
-        </button>
+  <!-- Palabra clave -->
+  <dialog class="dialog" id="keywordDialog">
+    <form class="dialog__box" id="keywordForm" method="dialog">
+      <div class="dialog__head">
+        <div><span class="eyebrow"><i data-i="lock"></i>Drop protegido</span><h2 id="keywordTitle">Palabra clave</h2></div>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><i data-i="x"></i></button>
       </div>
-
-      <input type="hidden" id="unlockPublicCode" />
-
-      <div class="hd-form__group">
-        <label for="unlockKeyword">Palabra clave</label>
-        <input id="unlockKeyword" type="text" autocomplete="off" required placeholder="Clave del Drop" />
+      <div class="field">
+        <label for="keywordInput">Escribí la palabra clave</label>
+        <input id="keywordInput" type="text" autocomplete="off" autocapitalize="off" required />
       </div>
-
-      <div class="hd-form__actions">
-        <button class="hd-btn hd-btn--primary" type="submit">
-          <i data-lucide="unlock"></i>
-          Desbloquear
-        </button>
-      </div>
+      <button class="btn btn--primary btn--block" type="submit" id="keywordSubmit"><i data-i="unlock"></i><span>Desbloquear</span></button>
     </form>
   </dialog>
 
-  <dialog class="hd-modal hd-message-modal" id="messageModal">
-    <div class="hd-modal__content hd-message-modal__content">
-      <div class="hd-message-modal__hero">
-        <div class="hd-message-modal__icon">
-          <img src="./public/hermes-logo.svg" alt="Hermes Drop" />
-        </div>
-
-        <div>
-          <span class="hd-kicker">
-            <i data-lucide="check-circle-2"></i>
-            Mensaje desbloqueado
-          </span>
-          <h3 id="messageModalTitle">Hermes Drop</h3>
-        </div>
-
-        <button class="hd-modal__close" type="button" id="closeMessageModalButton" aria-label="Cerrar">
-          <i data-lucide="x"></i>
-        </button>
+  <!-- Mensaje desbloqueado -->
+  <dialog class="dialog" id="messageDialog">
+    <div class="dialog__box">
+      <div class="dialog__head">
+        <div><span class="eyebrow" id="messageEyebrow"></span><h2 id="messageTitle">Hermes Drop</h2></div>
+        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><i data-i="x"></i></button>
       </div>
-
-      <div class="hd-message-modal__image" id="messageModalImageWrap" hidden>
-        <img id="messageModalImage" alt="Imagen adjunta del Drop desbloqueado" />
-      </div>
-
-      <div class="hd-message-modal__body">
-        <p class="hd-message-body" id="messageModalBody"></p>
-      </div>
-
-      <div class="hd-message-modal__meta">
-        <span>
-          <i data-lucide="locate-fixed"></i>
-          Desbloqueado por ubicación
-        </span>
-        <span>
-          <i data-lucide="shield-check"></i>
-          Validación completada
-        </span>
+      <img class="dialog__image" id="messageImage" alt="Imagen del Drop" hidden />
+      <p class="message" id="messageBody"></p>
+      <p class="note" id="messageNote"></p>
+      <div class="row-actions">
+        <button class="btn btn--sm" type="button" id="messageCopy"><i data-i="copy"></i>Copiar texto</button>
+        <button class="btn btn--sm" type="button" id="messageReport"><i data-i="flag"></i>Reportar</button>
       </div>
     </div>
   </dialog>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.js"></script>
+  <!-- Drop creado -->
+  <dialog class="dialog" id="createdDialog">
+    <div class="dialog__box dialog__box--center">
+      <div class="seal"><i data-i="check"></i></div>
+      <h2>Drop en su lugar</h2>
+      <p>Compartí el enlace o el código. Solo se abre estando ahí.</p>
+      <button class="code" type="button" id="createdCode" title="Copiar código"></button>
+      <div class="row-actions row-actions--center">
+        <button class="btn btn--primary" type="button" id="createdShare"><i data-i="share"></i>Compartir</button>
+        <button class="btn" type="button" id="createdCopy"><i data-i="link"></i>Copiar enlace</button>
+      </div>
+      <button class="btn btn--ghost btn--sm" type="button" data-close>Cerrar</button>
+    </div>
+  </dialog>
 
-  <script type="module" src="./src/js/app.js"></script>
+  <!-- Confirmación -->
+  <dialog class="dialog" id="confirmDialog">
+    <div class="dialog__box">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="row-actions row-actions--end">
+        <button class="btn btn--ghost" type="button" data-close>Cancelar</button>
+        <button class="btn btn--primary" type="button" id="confirmOk">Confirmar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Paleta de comandos -->
+  <dialog class="dialog dialog--palette" id="paletteDialog">
+    <div class="dialog__box">
+      <div class="input-icon"><i data-i="search"></i><input id="paletteInput" type="text" placeholder="Escribí un comando…" autocomplete="off" /></div>
+      <ul class="palette" id="paletteList" role="listbox"></ul>
+    </div>
+  </dialog>
+
+  <script src="/vendor/leaflet/leaflet.js" defer></script>
+  <script type="module" src="/src/js/app.js"></script>
 </body>
 </html>

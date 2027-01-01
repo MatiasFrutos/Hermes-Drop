@@ -1,9 +1,10 @@
 -- =====================================================
--- Hermes Drop - Esquema de base de datos (PostgreSQL)
--- Copiar y pegar completo en pgAdmin > Query Tool
+-- Hermes Drop - Esquema de base de datos (PostgreSQL 13+)
+-- Es idempotente: se puede ejecutar varias veces sin romper nada.
+-- El servidor lo aplica solo al arrancar (backend/config/migrate.js),
+-- pero también se puede pegar completo en pgAdmin > Query Tool.
 -- =====================================================
 
--- Tabla principal: drops
 CREATE TABLE IF NOT EXISTS drops (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   public_code      VARCHAR(20)      NOT NULL UNIQUE,
@@ -24,7 +25,14 @@ CREATE TABLE IF NOT EXISTS drops (
   updated_at       TIMESTAMPTZ      NOT NULL DEFAULT NOW()
 );
 
+-- Columnas nuevas (v0.2): tipo de Drop, lecturas múltiples y token de autor
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS kind             VARCHAR(20) NOT NULL DEFAULT 'nota';
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS max_reads        INTEGER     NOT NULL DEFAULT 1;
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS read_count       INTEGER     NOT NULL DEFAULT 0;
+ALTER TABLE drops ADD COLUMN IF NOT EXISTS owner_token_hash TEXT;
+
 -- Índices
 CREATE INDEX IF NOT EXISTS idx_drops_expires_at ON drops (expires_at);
 CREATE INDEX IF NOT EXISTS idx_drops_active     ON drops (is_active, is_reported, expires_at);
 CREATE INDEX IF NOT EXISTS idx_drops_created_at ON drops (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drops_geo        ON drops (latitude, longitude);

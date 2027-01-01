@@ -5,6 +5,10 @@ const MAX_TITLE_LENGTH = 80;
 const MAX_KEYWORD_LENGTH = 80;
 const MAX_IMAGE_DATA_URL_LENGTH = 2_200_000;
 
+export const DROP_KINDS = ["nota", "pista", "regalo", "recuerdo", "aviso"];
+const ALLOWED_MAX_READS = [0, 1, 5, 20];
+const PUBLIC_CODE_PATTERN = /^HD-[A-Z0-9]{4,12}$/;
+
 export function validateCreateDropPayload(payload) {
   const errors = [];
 
@@ -16,6 +20,8 @@ export function validateCreateDropPayload(payload) {
   const durationMinutes = Number(payload.durationMinutes || 1440);
   const keyword = cleanString(payload.keyword);
   const imageDataUrl = cleanString(payload.imageDataUrl);
+  const kind = cleanString(payload.kind) || "nota";
+  const maxReads = payload.maxReads === undefined || payload.maxReads === "" ? 1 : Number(payload.maxReads);
 
   const maxRadiusMeters = Number(process.env.DROP_MAX_RADIUS_METERS || 500);
   const maxDurationMinutes = Number(process.env.DROP_MAX_DURATION_MINUTES || 10080);
@@ -48,6 +54,14 @@ export function validateCreateDropPayload(payload) {
     errors.push(`La duración debe estar entre 1 y ${maxDurationMinutes} minutos.`);
   }
 
+  if (!DROP_KINDS.includes(kind)) {
+    errors.push("Tipo de Drop inválido.");
+  }
+
+  if (!ALLOWED_MAX_READS.includes(maxReads)) {
+    errors.push("Cantidad de lecturas inválida.");
+  }
+
   if (keyword.length > MAX_KEYWORD_LENGTH) {
     errors.push("La palabra clave no puede superar los 80 caracteres.");
   }
@@ -71,7 +85,9 @@ export function validateCreateDropPayload(payload) {
       radiusMeters,
       durationMinutes,
       keyword,
-      imageDataUrl
+      imageDataUrl,
+      kind,
+      maxReads
     }
   };
 }
@@ -101,7 +117,7 @@ export function validateNearbyPayload(query) {
 }
 
 export function validateUnlockPayload(payload) {
-  const publicCode = cleanString(payload.publicCode);
+  const publicCode = cleanCode(payload.publicCode);
   const keyword = cleanString(payload.keyword);
   const latitude = Number(payload.latitude);
   const longitude = Number(payload.longitude);
@@ -133,7 +149,7 @@ export function validateUnlockPayload(payload) {
 }
 
 export function validateReportPayload(payload) {
-  const publicCode = cleanString(payload.publicCode);
+  const publicCode = cleanCode(payload.publicCode);
 
   const errors = [];
 
@@ -148,6 +164,54 @@ export function validateReportPayload(payload) {
       publicCode
     }
   };
+}
+
+export function validateStatusPayload(payload) {
+  const raw = Array.isArray(payload.codes) ? payload.codes : [];
+  const codes = [...new Set(raw.map(cleanCode).filter(isValidPublicCode))].slice(0, 60);
+
+  return {
+    isValid: codes.length > 0,
+    errors: codes.length ? [] : ["Enviá al menos un código válido."],
+    data: { codes }
+  };
+}
+
+export function validateOwnerDeletePayload(params, payload) {
+  const publicCode = cleanCode(params.code);
+  const ownerToken = cleanString(payload.ownerToken);
+  const errors = [];
+
+  if (!isValidPublicCode(publicCode)) {
+    errors.push("Código inválido.");
+  }
+
+  if (!/^[a-f0-9]{48}$/.test(ownerToken)) {
+    errors.push("Token de autor inválido.");
+  }
+
+  return { isValid: errors.length === 0, errors, data: { publicCode, ownerToken } };
+}
+
+export function validatePeekPayload(params, query) {
+  const publicCode = cleanCode(params.code);
+  const latitude = Number(query.lat);
+  const longitude = Number(query.lng);
+  const hasPosition = query.lat !== undefined && isValidLatitude(latitude) && isValidLongitude(longitude);
+
+  return {
+    isValid: isValidPublicCode(publicCode),
+    errors: isValidPublicCode(publicCode) ? [] : ["Código inválido."],
+    data: { publicCode, position: hasPosition ? { latitude, longitude } : null }
+  };
+}
+
+export function isValidPublicCode(value) {
+  return PUBLIC_CODE_PATTERN.test(value);
+}
+
+export function cleanCode(value) {
+  return cleanString(value).toUpperCase();
 }
 
 export function isValidLatitude(value) {

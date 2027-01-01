@@ -9,13 +9,27 @@ export function notFoundHandler(request, response) {
 }
 
 export function errorHandler(error, request, response, next) {
-  console.error("[Hermes Drop Error]", error);
-
   const statusCode = error.statusCode || error.status || 500;
 
-  response.status(statusCode).json({
+  // Solo se registran los errores inesperados; los 4xx son flujo normal.
+  if (statusCode >= 500) {
+    console.error("[Hermes Drop Error]", error);
+  }
+
+  if (error.type === "entity.too.large") {
+    return response.status(413).json({ ok: false, error: "PAYLOAD_TOO_LARGE", message: "La imagen es demasiado pesada." });
+  }
+
+  const body = {
     ok: false,
-    error: error.code || "INTERNAL_SERVER_ERROR",
-    message: error.message || "Error interno del servidor."
-  });
+    error: statusCode >= 500 ? "INTERNAL_SERVER_ERROR" : error.code || "REQUEST_ERROR",
+    message: statusCode >= 500 ? "Error interno del servidor." : error.message
+  };
+
+  if (error.distanceMeters !== undefined) {
+    body.distanceMeters = error.distanceMeters;
+    body.radiusMeters = error.radiusMeters;
+  }
+
+  response.status(statusCode).json(body);
 }

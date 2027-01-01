@@ -1,342 +1,83 @@
-# 🪽 Hermes Drop
+# Hermes Drop
 
 <p align="center">
-  <img src="frontend/public/hermes-icon.png" alt="Hermes Drop" width="120" height="120" style="border-radius:50%;" />
+  <img src="frontend/public/hermes-icon.png" alt="Hermes Drop" width="112" height="112" />
 </p>
 
-<p align="center">
-  <strong>Mensajes que solo existen donde tienen sentido.</strong>
-</p>
+<p align="center"><strong>Mensajes que solo se abren cuando estás en el lugar correcto.</strong><br />Sin cuentas, sin registro.</p>
 
-<p align="center">
-  📍 Geolocalización · 🔐 Clave opcional · ⏳ Duración limitada · 🖼️ Foto opcional · 🧭 Sin login
-</p>
+## Qué hace
 
----
+- **Crear un Drop:** texto, tipo (nota, pista, regalo, recuerdo, aviso), foto opcional, radio de lectura, duración, cantidad de lecturas y palabra clave opcional.
+- **Dónde:** tu posición GPS o un punto elegido en el mapa.
+- **Explorar:** busca los Drops que podés abrir desde donde estás; filtros y alertas de cercanía.
+- **Compartir:** cada Drop tiene un código (`HD-XXXXXX`) y un enlace (`/?d=HD-XXXXXX`). Quien lo recibe ve a qué distancia está.
+- **Mis Drops:** estado en vivo (lecturas, tiempo restante), borrar del servidor, copia local de lo que leíste, exportar/importar.
+- **Herramientas:** tema claro/oscuro, color de acento, medir distancias en el mapa, capas, paleta de comandos (`Ctrl+K`).
+- **App instalable (PWA)** con vista móvil propia.
 
-## ✨ Descripción
+## Tecnología
 
-**Hermes Drop** es una demostración de una aplicación web de mensajería geolocalizada.
+Node.js + Express, PostgreSQL y un frontend sin build (HTML, CSS y módulos JS). Leaflet va incluido en `frontend/vendor`, sin CDN. Las teselas del mapa vienen de CARTO / OpenStreetMap.
 
-Permite crear mensajes llamados **Drops**, asociados a una ubicación física.  
-Estos mensajes solo pueden desbloquearse cuando la persona está dentro del rango definido.
+## Correr en tu máquina
 
-No requiere cuenta.  
-No requiere registro.  
-No usa perfiles.  
+Requisitos: Node 18+ y PostgreSQL 13+.
 
-La experiencia se basa en una lógica simple:
+```bash
+cp .env.example .env      # completar DATABASE_URL
+npm install
+npm run dev
+```
 
-> 📍 Estar en el lugar correcto desbloquea el mensaje correcto.
+Abrí `http://localhost:3000`. Las tablas se crean solas al arrancar (`database/schema.sql`).
 
----
+## Subir a un VPS (Ubuntu/Debian)
 
-## 🎯 Propósito del proyecto
+El navegador solo entrega la ubicación por **HTTPS**, así que hace falta un dominio con certificado.
 
-Este proyecto fue creado como una demostración funcional de una experiencia digital basada en ubicación.
+```bash
+# 1. Base de datos (una sola vez)
+sudo -u postgres psql -c "CREATE USER hermes WITH PASSWORD 'CAMBIAR_PASSWORD';" -c "CREATE DATABASE hermes_drop OWNER hermes;"
 
-La idea es explorar cómo combinar:
+# 2. Código y configuración
+git clone https://github.com/MatiasFrutos/Hermes-Drop.git
+cd Hermes-Drop
+cp .env.example .env && nano .env     # DATABASE_URL e IP_HASH_SECRET
+npm ci --omit=dev
 
-- Mensajería temporal.
-- Geolocalización.
-- Contenido efímero.
-- Interacción física-digital.
-- Experiencias urbanas.
-- Drops de lectura única.
+# 3. Arrancar y dejarlo corriendo
+sudo npm install -g pm2
+pm2 start ecosystem.config.cjs --env production
+pm2 save && pm2 startup
 
-Hermes Drop no busca ser una red social tradicional.  
-La propuesta es más directa: crear mensajes que viven en lugares específicos.
+# 4. Nginx + HTTPS
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/hermes-drop   # editar el dominio
+sudo ln -s /etc/nginx/sites-available/hermes-drop /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d tu-dominio.com
+```
 
----
+Para actualizar después: `git pull && npm ci --omit=dev && pm2 reload hermes-drop`.
 
-## 🧭 Cómo funciona
+## API
 
-### 1. Crear un Drop
+| Método | Ruta | Uso |
+| --- | --- | --- |
+| `POST` | `/api/drops` | Crear un Drop. Devuelve `publicCode` y `ownerToken`. |
+| `GET` | `/api/drops/nearby?lat&lng` | Drops que se pueden abrir desde esa posición. |
+| `GET` | `/api/drops/peek/:code?lat&lng` | Datos públicos de un Drop y distancia. |
+| `POST` | `/api/drops/unlock` | Abrir un Drop (`publicCode`, `latitude`, `longitude`, `keyword`). |
+| `POST` | `/api/drops/status` | Estado de una lista de códigos. |
+| `POST` | `/api/drops/report` | Reportar un Drop. |
+| `DELETE` | `/api/drops/:code` | Borrar un Drop propio (`ownerToken`). |
+| `GET` | `/api/drops/stats` | Cantidad de Drops activos. |
+| `GET` | `/api/health` | Chequeo de vida. |
 
-El usuario crea un mensaje desde la web.
+## Variables de entorno
 
-Puede definir:
+Ver `.env.example`. Las importantes: `DATABASE_URL`, `IP_HASH_SECRET`, `PORT` y `NODE_ENV=production`.
 
-- 📝 Título opcional.
-- 💬 Mensaje.
-- 😀 Emojis.
-- 🖼️ Foto opcional.
-- 📍 Rango de lectura.
-- ⏳ Duración.
-- 🔐 Palabra clave opcional.
+## Licencia
 
----
-
-### 2. Buscar Drops cercanos
-
-La aplicación solicita la ubicación del navegador.
-
-Luego compara esa ubicación con los Drops activos.
-
-Si el usuario está dentro del rango permitido, el Drop aparece como disponible.
-
----
-
-### 3. Desbloquear mensaje
-
-Para leer un Drop, se valida:
-
-- 📍 Ubicación actual.
-- 📏 Distancia al punto.
-- 🔐 Palabra clave, si fue configurada.
-- ⏳ Fecha de expiración.
-
-Si todo coincide, el mensaje se desbloquea.
-
----
-
-### 4. Lectura única
-
-Una vez que el mensaje se desbloquea correctamente:
-
-- Se muestra el contenido.
-- Se muestra la imagen, si existe.
-- El Drop se elimina de la base de datos.
-
-Esto convierte cada mensaje en una experiencia efímera.
-
----
-
-## 🧩 Funcionalidades
-
-### 📍 Mensajes por ubicación
-
-Cada Drop queda asociado a una coordenada específica.
-
-El mensaje solo puede leerse dentro del radio configurado.
-
----
-
-### 📏 Rango configurable
-
-El creador puede definir el radio de lectura:
-
-- 10 metros.
-- 25 metros.
-- 50 metros.
-- 100 metros.
-- 250 metros.
-- 500 metros.
-
----
-
-### ⏳ Duración limitada
-
-Cada Drop tiene una duración.
-
-Cuando vence:
-
-- Deja de aparecer.
-- No puede desbloquearse.
-- Puede limpiarse desde el backend.
-
----
-
-### 🔐 Clave opcional
-
-Un Drop puede ser público por ubicación o protegido con palabra clave.
-
-Para Drops protegidos se necesita:
-
-1. Estar dentro del rango.
-2. Ingresar la clave correcta.
-
----
-
-### 🖼️ Foto opcional
-
-El usuario puede adjuntar una imagen al Drop.
-
-La imagen solo se muestra cuando el mensaje se desbloquea correctamente.
-
----
-
-### 😀 Emojis rápidos
-
-El formulario incluye una barra de emojis animados para crear mensajes más expresivos.
-
----
-
-### 🗺️ Mapa interactivo
-
-Hermes Drop usa un mapa para visualizar la zona y los Drops disponibles.
-
----
-
-### 🧹 Eliminación automática al leer
-
-Los Drops son de lectura única.
-
-Cuando alguien los desbloquea, se eliminan de la base.
-
----
-
-## 🛠️ Tecnologías utilizadas
-
-### Frontend
-
-- HTML
-- CSS
-- JavaScript
-- Lucide Icons
-- Leaflet Map
-- Geolocation API
-
-### Backend
-
-- Node.js
-- Express.js
-- PostgreSQL
-- bcryptjs
-- dotenv
-- helmet
-- cors
-- morgan
-
-### Base de datos
-
-- PostgreSQL
-- Compatible con pgAdmin
-- Compatible con Render PostgreSQL
-- Compatible con Supabase PostgreSQL
-
----
-
-## 🎨 Interfaz
-
-La interfaz está pensada para ser:
-
-- Clara.
-- Moderna.
-- Responsive.
-- Animada.
-- Ligera.
-- Sin fricción.
-- Sin login.
-- Fácil de usar desde celular.
-
-Incluye:
-
-- Iconografía moderna.
-- Animaciones suaves.
-- Estados visuales.
-- Mapa interactivo.
-- Mensajes desbloqueados con mejor presentación.
-- Barra de emojis animados.
-- Icono personalizado del proyecto.
-
----
-
-
-## 🔒 Nota sobre geolocalización
-
-Hermes Drop usa la ubicación entregada por el navegador.
-
-Funciona correctamente en:
-
-- localhost
-- sitios con HTTPS
-
-En producción se recomienda usar HTTPS.
-
-La ubicación puede variar según el dispositivo:
-
-- En celulares suele ser más precisa.
-- En notebooks puede depender de WiFi o IP.
-- En escritorio puede ser menos exacta.
-
----
-
-## ⚠️ Limitaciones
-
-Este proyecto es una demostración funcional.
-
-No debe utilizarse para información crítica, credenciales, pagos, datos sensibles o seguridad de alto riesgo.
-
-La ubicación del navegador puede ser manipulada por usuarios técnicos.
-
-Hermes Drop está pensado para experiencias, juegos, eventos, demostraciones y comunicación geográfica liviana.
-
----
-
-## 🧪 Estado del proyecto
-
-Hermes Drop se encuentra en etapa de demostración.
-
-Incluye:
-
-- Crear Drops.
-- Buscar Drops cercanos.
-- Desbloquear por ubicación.
-- Clave opcional.
-- Foto opcional.
-- Emojis animados.
-- Mapa interactivo.
-- Lectura única.
-- Expiración por duración.
-
----
-
-## 🗺️ Roadmap
-
-### Versión 0.1
-
-- Crear Drops.
-- Buscar Drops cercanos.
-- Desbloqueo por ubicación.
-- Clave opcional.
-- Foto opcional.
-- Lectura única.
-- Expiración por duración.
-
-### Versión 0.2
-
-- Limpieza automática de Drops expirados.
-- Mejor radar visual.
-- Modo PWA instalable.
-- Mejor gestión de imágenes.
-- Panel mínimo de moderación.
-
-### Versión 0.3
-
-- Drops encadenados.
-- Modo evento.
-- Rutas de pistas.
-- QR de acceso.
-- Estadísticas.
-- Modo búsqueda del tesoro.
-
----
-
-## 🖼️ Icono del proyecto
-
-El icono principal debe guardarse en:
-
-frontend/public/hermes-icon.png
-
-Para que se vea más chico y redondo en GitHub se usa así:
-
-<p align="center">
-  <img src="frontend/public/hermes-icon.png" alt="Hermes Drop" width="120" height="120" style="border-radius:50%;" />
-</p>
-
-Dentro de la app, el icono se usa como favicon y como marca visual.
-
----
-
-## 👤 Autor
-
-Proyecto creado por **Matías Isaac Frutos González**.
-
----
-
-## 📌 Nota
-
-Este repositorio presenta una demostración del proyecto Hermes Drop.
-
-El objetivo es mostrar el concepto, la arquitectura y una implementación funcional de mensajería geolocalizada sin login.
+MIT. Leaflet se distribuye bajo su propia licencia (`frontend/vendor/leaflet/LICENSE`).

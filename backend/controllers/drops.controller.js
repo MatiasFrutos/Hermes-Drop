@@ -3,7 +3,11 @@
 import {
   createDropService,
   deleteExpiredDropsService,
+  deleteOwnDropService,
+  getDropsStatusService,
   getNearbyDropsService,
+  getStatsService,
+  peekDropService,
   reportDropService,
   unlockDropService
 } from "../services/drops.service.js";
@@ -11,128 +15,88 @@ import {
 import {
   validateCreateDropPayload,
   validateNearbyPayload,
+  validateOwnerDeletePayload,
+  validatePeekPayload,
   validateReportPayload,
+  validateStatusPayload,
   validateUnlockPayload
 } from "../utils/validators.js";
 
 import { getRequestIp } from "../middlewares/rateLimit.js";
 
-export async function createDropController(request, response, next) {
-  try {
-    const validation = validateCreateDropPayload(request.body);
+// Envuelve validación + servicio + respuesta para no repetir try/catch.
+function handle({ validate, run, status = 200, message }) {
+  return async function controller(request, response, next) {
+    try {
+      const validation = validate ? validate(request) : { isValid: true, data: null };
 
-    if (!validation.isValid) {
-      return response.status(400).json({
-        ok: false,
-        error: "VALIDATION_ERROR",
-        messages: validation.errors
-      });
+      if (!validation.isValid) {
+        return response.status(400).json({
+          ok: false,
+          error: "VALIDATION_ERROR",
+          message: validation.errors[0],
+          messages: validation.errors
+        });
+      }
+
+      const data = await run(validation.data, request);
+
+      response.status(status).json({ ok: true, message, data });
+    } catch (error) {
+      next(error);
     }
-
-    const requestIp = getRequestIp(request);
-    const drop = await createDropService(validation.data, requestIp);
-
-    response.status(201).json({
-      ok: true,
-      message: "Drop creado correctamente.",
-      data: drop
-    });
-  } catch (error) {
-    next(error);
-  }
+  };
 }
 
-export async function getNearbyDropsController(request, response, next) {
-  try {
-    const validation = validateNearbyPayload(request.query);
+export const createDropController = handle({
+  validate: (request) => validateCreateDropPayload(request.body || {}),
+  run: (data, request) => createDropService(data, getRequestIp(request)),
+  status: 201,
+  message: "Drop creado correctamente."
+});
 
-    if (!validation.isValid) {
-      return response.status(400).json({
-        ok: false,
-        error: "VALIDATION_ERROR",
-        messages: validation.errors
-      });
-    }
+export const getNearbyDropsController = handle({
+  validate: (request) => validateNearbyPayload(request.query),
+  run: (data) => getNearbyDropsService(data),
+  message: "Drops cercanos obtenidos correctamente."
+});
 
-    const drops = await getNearbyDropsService(validation.data);
+export const unlockDropController = handle({
+  validate: (request) => validateUnlockPayload(request.body || {}),
+  run: (data) => unlockDropService(data),
+  message: "Drop desbloqueado correctamente."
+});
 
-    response.json({
-      ok: true,
-      message: "Drops cercanos obtenidos correctamente.",
-      data: drops
-    });
-  } catch (error) {
-    next(error);
-  }
-}
+export const peekDropController = handle({
+  validate: (request) => validatePeekPayload(request.params, request.query),
+  run: (data) => peekDropService(data.publicCode, data.position),
+  message: "Drop encontrado."
+});
 
-export async function unlockDropController(request, response, next) {
-  try {
-    const validation = validateUnlockPayload(request.body);
+export const reportDropController = handle({
+  validate: (request) => validateReportPayload(request.body || {}),
+  run: (data) => reportDropService(data.publicCode),
+  message: "Drop reportado correctamente."
+});
 
-    if (!validation.isValid) {
-      return response.status(400).json({
-        ok: false,
-        error: "VALIDATION_ERROR",
-        messages: validation.errors
-      });
-    }
+export const getDropsStatusController = handle({
+  validate: (request) => validateStatusPayload(request.body || {}),
+  run: (data) => getDropsStatusService(data.codes),
+  message: "Estado obtenido."
+});
 
-    const unlockedDrop = await unlockDropService(validation.data);
+export const deleteOwnDropController = handle({
+  validate: (request) => validateOwnerDeletePayload(request.params, request.body || {}),
+  run: (data) => deleteOwnDropService(data.publicCode, data.ownerToken),
+  message: "Drop eliminado."
+});
 
-    response.json({
-      ok: true,
-      message: "Drop desbloqueado correctamente.",
-      data: unlockedDrop
-    });
-  } catch (error) {
-    if (error.code === "LOCATION_OUT_OF_RANGE") {
-      return response.status(error.statusCode || 403).json({
-        ok: false,
-        error: error.code,
-        message: error.message,
-        distanceMeters: error.distanceMeters
-      });
-    }
+export const getStatsController = handle({
+  run: () => getStatsService(),
+  message: "Estadísticas obtenidas."
+});
 
-    next(error);
-  }
-}
-
-export async function reportDropController(request, response, next) {
-  try {
-    const validation = validateReportPayload(request.body);
-
-    if (!validation.isValid) {
-      return response.status(400).json({
-        ok: false,
-        error: "VALIDATION_ERROR",
-        messages: validation.errors
-      });
-    }
-
-    const result = await reportDropService(validation.data.publicCode);
-
-    response.json({
-      ok: true,
-      message: "Drop reportado correctamente.",
-      data: result
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function deleteExpiredDropsController(request, response, next) {
-  try {
-    const result = await deleteExpiredDropsService();
-
-    response.json({
-      ok: true,
-      message: "Drops expirados desactivados correctamente.",
-      data: result
-    });
-  } catch (error) {
-    next(error);
-  }
-}
+export const deleteExpiredDropsController = handle({
+  run: () => deleteExpiredDropsService(),
+  message: "Drops expirados eliminados correctamente."
+});
