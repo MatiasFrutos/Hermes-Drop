@@ -7,6 +7,9 @@ import { calculateDistanceMeters, isInsideRadius } from "../utils/distance.js";
 import { compareKeyword, hashIp, hashKeyword, hashToken } from "../utils/hash.js";
 
 const METERS_PER_DEGREE = 111320;
+const SONAR_RANGE_METERS = 2000;
+const SONAR_STEP_METERS = 10;
+const READS_KEPT_DAYS = 30;
 
 function httpError(message, statusCode, code, extra = {}) {
   const error = new Error(message);
@@ -29,17 +32,26 @@ export async function createDropService(data, requestIp) {
   const keywordHash = await hashKeyword(data.keyword);
   const ownerToken = crypto.randomBytes(24).toString("hex");
   const expiresAt = new Date(Date.now() + data.durationMinutes * 60 * 1000);
+  const opensAt = data.opensInMinutes > 0 ? new Date(Date.now() + data.opensInMinutes * 60 * 1000) : null;
+
+  if (data.nextCode) {
+    const next = await query(`SELECT 1 FROM drops WHERE public_code = $1 AND expires_at > NOW() LIMIT 1;`, [data.nextCode]);
+
+    if (!next.rows.length) {
+      throw httpError("La siguiente parada no existe o ya expiró.", 400, "NEXT_DROP_NOT_FOUND");
+    }
+  }
 
   const result = await query(
     `
       INSERT INTO drops (
         public_code, title, message, image_data_url, latitude, longitude,
         radius_meters, keyword_hash, has_keyword, expires_at, creator_ip_hash,
-        kind, max_reads, owner_token_hash
+        kind, max_reads, owner_token_hash, hint, opens_at, next_code, unlisted
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
       RETURNING id, public_code, title, latitude, longitude, radius_meters,
-        has_keyword, expires_at, created_at, kind, max_reads,
+        has_keyword, expires_at, created_at, kind, max_reads, opens_at, next_code, unlisted,
         (image_data_url IS NOT NULL) AS has_image;
     `,
     [
@@ -56,7 +68,11 @@ export async function createDropService(data, requestIp) {
       hashIp(requestIp),
       data.kind,
       data.maxReads,
-      hashToken(ownerToken)
+      hashToken(ownerToken),
+      data.hint || null,
+      opensAt,
+      data.nextCode || null,
+      data.unlisted
     ]
   );
 
@@ -74,37 +90,84 @@ export async function createDropService(data, requestIp) {
     radiusMeters: Number(drop.radius_meters),
     hasKeyword: drop.has_keyword,
     hasImage: drop.has_image,
+    opensAt: drop.opens_at,
+    nextCode: drop.next_code,
+    unlisted: drop.unlisted,
     expiresAt: drop.expires_at,
     createdAt: drop.created_at
+  };
+}
+
+function boundingBox(position, meters) {
+  const latDelta = meters / METERS_PER_DEGREE;
+  const lngDelta = meters / (METERS_PER_DEGREE * Math.max(Math.cos((position.latitude * Math.PI) / 180), 0.01));
+
+  return [position.latitude - latDelta, position.latitude + latDelta, position.longitude - lngDelta, position.longitude + lngDelta];
+}
+
+// Sonar: cuántos Drops públicos hay en la zona y a qué distancia está el borde del más
+// cercano. Nunca devuelve posiciones ni códigos, y redondea la distancia.
+export async function getSonarService(position) {
+  const result = await query(
+    `
+      SELECT latitude, longitude, radius_meters
+      FROM drops
+      WHERE is_active = TRUE AND is_reported = FALSE AND unlisted = FALSE
+        AND expires_at > NOW()
+        AND latitude BETWEEN $1 AND $2
+        AND longitude BETWEEN $3 AND $4
+      LIMIT 500;
+    `,
+    boundingBox(position, SONAR_RANGE_METERS)
+  );
+
+  let inReach = 0;
+  let hidden = 0;
+  let nearest = null;
+
+  result.rows.forEach((drop) => {
+    const distance = calculateDistanceMeters(position, { latitude: Number(drop.latitude), longitude: Number(drop.longitude) });
+    const toEdge = distance - Number(drop.radius_meters);
+
+    if (toEdge <= 0) {
+      inReach += 1;
+      return;
+    }
+
+    if (distance > SONAR_RANGE_METERS) return;
+
+    hidden += 1;
+    nearest = nearest === null ? toEdge : Math.min(nearest, toEdge);
+  });
+
+  return {
+    rangeMeters: SONAR_RANGE_METERS,
+    inReach,
+    hidden,
+    nearestMeters: nearest === null ? null : Math.max(SONAR_STEP_METERS, Math.round(nearest / SONAR_STEP_METERS) * SONAR_STEP_METERS)
   };
 }
 
 export async function getNearbyDropsService(position) {
   // Caja delimitadora: la base filtra por zona y no trae imágenes.
   const maxRadius = Number(process.env.DROP_MAX_RADIUS_METERS || 500);
-  const latDelta = maxRadius / METERS_PER_DEGREE;
-  const lngDelta = maxRadius / (METERS_PER_DEGREE * Math.max(Math.cos((position.latitude * Math.PI) / 180), 0.01));
 
   const result = await query(
     `
       SELECT public_code, title, latitude, longitude, radius_meters, has_keyword,
-        kind, max_reads, read_count, expires_at, created_at,
+        kind, max_reads, read_count, expires_at, created_at, hint, opens_at,
         (image_data_url IS NOT NULL) AS has_image
       FROM drops
       WHERE is_active = TRUE
         AND is_reported = FALSE
+        AND unlisted = FALSE
         AND expires_at > NOW()
         AND latitude BETWEEN $1 AND $2
         AND longitude BETWEEN $3 AND $4
       ORDER BY created_at DESC
       LIMIT 300;
     `,
-    [
-      position.latitude - latDelta,
-      position.latitude + latDelta,
-      position.longitude - lngDelta,
-      position.longitude + lngDelta
-    ]
+    boundingBox(position, maxRadius)
   );
 
   return result.rows
@@ -123,6 +186,8 @@ export async function getNearbyDropsService(position) {
         radiusMeters: Number(drop.radius_meters),
         hasKeyword: drop.has_keyword,
         hasImage: drop.has_image,
+        hint: drop.hint || "",
+        opensAt: drop.opens_at,
         readsLeft: readsLeft(drop),
         distanceMeters,
         canUnlock: isInsideRadius(distanceMeters, Number(drop.radius_meters)),
@@ -139,7 +204,7 @@ async function findAvailableDrop(publicCode) {
     `
       SELECT id, public_code, title, message, image_data_url, latitude, longitude,
         radius_meters, keyword_hash, has_keyword, kind, max_reads, read_count,
-        expires_at, is_active, is_reported
+        expires_at, is_active, is_reported, hint, opens_at, next_code, owner_token_hash
       FROM drops
       WHERE public_code = $1
       LIMIT 1;
@@ -171,6 +236,8 @@ export async function peekDropService(publicCode, position) {
     radiusMeters: Number(drop.radius_meters),
     hasKeyword: drop.has_keyword,
     hasImage: Boolean(drop.image_data_url),
+    hint: drop.hint || "",
+    opensAt: drop.opens_at,
     readsLeft: readsLeft(drop),
     expiresAt: drop.expires_at,
     distanceMeters: null,
@@ -201,6 +268,10 @@ export async function unlockDropService(data) {
       distanceMeters,
       radiusMeters: Number(drop.radius_meters)
     });
+  }
+
+  if (drop.opens_at && new Date(drop.opens_at).getTime() > Date.now()) {
+    throw httpError("Esta cápsula todavía no se puede abrir.", 403, "NOT_YET_OPEN", { opensAt: drop.opens_at });
   }
 
   if (drop.has_keyword) {
@@ -234,6 +305,17 @@ export async function unlockDropService(data) {
     await query(`DELETE FROM drops WHERE id = $1;`, [drop.id]);
   }
 
+  // Acuse de lectura para el autor. El lector recibe un token de un solo uso para dejar un eco.
+  const replyToken = crypto.randomBytes(24).toString("hex");
+
+  await query(
+    `
+      INSERT INTO drop_reads (public_code, owner_token_hash, reply_token_hash, distance_meters)
+      VALUES ($1, $2, $3, $4);
+    `,
+    [drop.public_code, drop.owner_token_hash, hashToken(replyToken), distanceMeters]
+  );
+
   return {
     publicCode: drop.public_code,
     title: drop.title || "Hermes Drop",
@@ -243,7 +325,9 @@ export async function unlockDropService(data) {
     distanceMeters,
     radiusMeters: Number(drop.radius_meters),
     readsLeft: maxReads > 0 ? maxReads - readCount : null,
-    deletedAfterRead: exhausted
+    deletedAfterRead: exhausted,
+    nextCode: drop.next_code || null,
+    replyToken
   };
 }
 
@@ -321,6 +405,53 @@ export async function deleteOwnDropService(publicCode, ownerToken) {
   return { publicCode };
 }
 
+// Eco: reacción y/o respuesta corta del lector. Una sola vez por lectura.
+export async function leaveEchoService({ replyToken, reaction, reply }) {
+  const result = await query(
+    `
+      UPDATE drop_reads
+      SET reaction = $2, reply = $3, replied_at = NOW()
+      WHERE reply_token_hash = $1 AND replied_at IS NULL
+      RETURNING public_code;
+    `,
+    [hashToken(replyToken), reaction || null, reply || null]
+  );
+
+  if (!result.rows[0]) {
+    throw httpError("Ya dejaste un eco para esta lectura.", 409, "ECHO_NOT_AVAILABLE");
+  }
+
+  return { publicCode: result.rows[0].public_code };
+}
+
+// Actividad de los Drops propios: lecturas y ecos. Cada código se valida con su token.
+export async function getActivityService(drops) {
+  const result = await query(
+    `
+      SELECT r.public_code, r.distance_meters, r.reaction, r.reply, r.read_at
+      FROM drop_reads r
+      JOIN unnest($1::text[], $2::text[]) AS mine(code, token_hash)
+        ON r.public_code = mine.code AND r.owner_token_hash = mine.token_hash
+      ORDER BY r.read_at DESC
+      LIMIT 600;
+    `,
+    [drops.map((drop) => drop.code), drops.map((drop) => hashToken(drop.ownerToken))]
+  );
+
+  const activity = {};
+
+  result.rows.forEach((row) => {
+    (activity[row.public_code] ||= []).push({
+      readAt: row.read_at,
+      distanceMeters: Number(row.distance_meters),
+      reaction: row.reaction,
+      reply: row.reply
+    });
+  });
+
+  return activity;
+}
+
 export async function getStatsService() {
   const result = await query(
     `
@@ -345,6 +476,8 @@ export async function deleteExpiredDropsService() {
       RETURNING public_code;
     `
   );
+
+  await query(`DELETE FROM drop_reads WHERE read_at < NOW() - make_interval(days => $1);`, [READS_KEPT_DAYS]);
 
   return {
     deletedCount: result.rowCount,

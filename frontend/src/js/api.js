@@ -40,6 +40,9 @@ export const api = {
   report: (publicCode) => post("/drops/report", { publicCode }),
   status: (codes) => post("/drops/status", { codes }),
   stats: () => request("/drops/stats"),
+  sonar: (position) => request(`/drops/sonar?lat=${position.latitude}&lng=${position.longitude}`),
+  echo: (data) => post("/drops/echo", data),
+  activity: (drops) => post("/drops/activity", { drops }),
   peek: (code, position) =>
     request(`/drops/peek/${encodeURIComponent(code)}${position ? `?lat=${position.latitude}&lng=${position.longitude}` : ""}`),
   deleteOwn: (code, ownerToken) =>

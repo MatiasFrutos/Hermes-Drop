@@ -1,6 +1,6 @@
 /* Hermes Drop · service worker
    Red primero para tener siempre la última versión; la caché solo cubre cuando no hay conexión. */
-const CACHE = "hermes-drop-v2";
+const CACHE = "hermes-drop-v3";
 const SHELL = [
   "/",
   "/src/css/app.css",
@@ -13,8 +13,10 @@ const SHELL = [
   "/src/js/map.js",
   "/src/js/mine.js",
   "/src/js/session.js",
+  "/src/js/seal.js",
   "/src/js/store.js",
   "/src/js/tools.js",
+  "/src/js/tracker.js",
   "/src/js/ui.js",
   "/vendor/leaflet/leaflet.js",
   "/vendor/leaflet/leaflet.css",

@@ -69,7 +69,7 @@ app.get("/api", (request, response) => {
       service: "Hermes Drop",
       mode: isProduction ? "production" : "development",
       auth: "none",
-      version: "0.2.0"
+      version: "0.3.0"
     }
   });
 });

@@ -1,7 +1,9 @@
 "use strict";
 
 import { api, errorMessage } from "./api.js";
+import { showStored } from "./explore.js";
 import { focusOn, renderMineMarkers } from "./map.js";
+import { sealSvg } from "./seal.js";
 import { currentView, goto, isMobile } from "./session.js";
 import * as store from "./store.js";
 import {
@@ -11,6 +13,7 @@ import {
   emptyState,
   escapeHtml,
   formatDate,
+  formatDistance,
   formatLeft,
   icon,
   kindOf,
@@ -24,6 +27,7 @@ const STATUS_EVERY_MS = 30000;
 
 let tab = "created";
 let statuses = new Map();
+let activity = {};
 let statusTimer = null;
 
 export function initMine() {
@@ -70,9 +74,16 @@ async function refreshStatus() {
   if (!codes.length || document.hidden) return;
 
   try {
-    const result = await api.status(codes);
+    const owned = store.mine
+      .all()
+      .filter((drop) => drop.ownerToken)
+      .map((drop) => ({ code: drop.code, ownerToken: drop.ownerToken }));
+
+    const [result, reads] = await Promise.all([api.status(codes), owned.length ? api.activity(owned).catch(() => activity) : {}]);
 
     statuses = new Map(result.map((item) => [item.publicCode, item]));
+    activity = reads;
+    renderTally();
 
     if (currentView() === "mine" && tab === "created") render();
   } catch {
@@ -98,6 +109,45 @@ function describe(drop) {
   return { state: "live", tag: `<span class="tag tag--ok">${icon("check")}Activo</span><span class="tag">${icon("eye")}${reads}</span>${reported}` };
 }
 
+function ago(value) {
+  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+
+  if (minutes < 1) return "recién";
+  if (minutes < 60) return `hace ${minutes} min`;
+  if (minutes < 1440) return `hace ${Math.floor(minutes / 60)} h`;
+
+  return `hace ${Math.floor(minutes / 1440)} d`;
+}
+
+// Lecturas y ecos que recibió un Drop propio.
+function renderActivity(code) {
+  const reads = activity[code] || [];
+
+  if (!reads.length) return "";
+
+  const rows = reads
+    .slice(0, 4)
+    .map(
+      (read) => `
+      <li>
+        <span class="feed__mark">${read.reaction ? escapeHtml(read.reaction) : icon("eye")}</span>
+        <span><strong>Leído ${ago(read.readAt)}</strong> · a ${formatDistance(read.distanceMeters)}${read.reply ? `<q>${escapeHtml(read.reply)}</q>` : ""}</span>
+      </li>`
+    )
+    .join("");
+
+  return `<ul class="feed">${rows}${reads.length > 4 ? `<li class="feed__more">y ${reads.length - 4} lectura(s) más</li>` : ""}</ul>`;
+}
+
+function renderTally() {
+  const all = Object.values(activity).flat();
+  const live = store.mine.all().filter((drop) => describe(drop).state === "live").length;
+
+  qs('[data-tally="live"]').textContent = live;
+  qs('[data-tally="reads"]').textContent = all.length;
+  qs('[data-tally="echoes"]').textContent = all.filter((read) => read.reaction || read.reply).length;
+}
+
 /* ---------- Render ---------- */
 function renderCreated(drop, index) {
   const code = escapeHtml(drop.code);
@@ -108,13 +158,18 @@ function renderCreated(drop, index) {
   return `
     <article class="item${live ? "" : " is-dim"}" data-code="${code}" data-start="${drop.createdAt}" data-end="${drop.expiresAt}" style="animation-delay:${Math.min(index, 8) * 30}ms">
       <div class="item__top">
-        <div class="item__icon">${icon(kind.icon)}</div>
+        <div class="item__seal">${sealSvg(drop.code)}</div>
         <div class="item__main">
           <span class="item__title">${escapeHtml(drop.title || "Drop sin título")}</span>
           <span class="item__sub"><span class="code-pill">${code}</span> · <span data-left>${formatLeft(drop.expiresAt - Date.now())}</span></span>
         </div>
       </div>
-      <div class="tags">${tag}${drop.hasKeyword ? `<span class="tag">${icon("lock")}Con clave</span>` : ""}</div>
+      <div class="tags">${tag}<span class="tag">${icon(kind.icon)}${kind.label}</span>${drop.hasKeyword ? `<span class="tag">${icon("lock")}Con clave</span>` : ""}${
+        drop.unlisted ? `<span class="tag">${icon("eye")}Secreto</span>` : ""
+      }${drop.opensAt > Date.now() ? `<span class="tag tag--warn">${icon("clock")}Abre en ${formatLeft(drop.opensAt - Date.now())}</span>` : ""}${
+        drop.nextCode ? `<span class="tag">${icon("arrow")}Lleva a ${escapeHtml(drop.nextCode)}</span>` : ""
+      }</div>
+      ${renderActivity(drop.code)}
       ${live ? '<div class="bar"><span data-bar></span></div>' : ""}
       <div class="item__actions">
         ${live ? `<button class="btn btn--primary btn--sm" type="button" data-share="${code}">${icon("share")}Compartir</button>` : ""}
@@ -125,24 +180,14 @@ function renderCreated(drop, index) {
     </article>`;
 }
 
-function renderRead(entry, index) {
-  const kind = kindOf(entry.kind);
-
+// Pasaporte: un sello por cada Drop leído.
+function renderStamp(entry, index) {
   return `
-    <article class="item" data-id="${escapeHtml(entry.id)}" style="animation-delay:${Math.min(index, 8) * 30}ms">
-      <div class="item__top">
-        <div class="item__icon">${icon(kind.icon)}</div>
-        <div class="item__main">
-          <span class="item__title">${escapeHtml(entry.title)}</span>
-          <span class="item__sub">${kind.label} · leído el ${formatDate(entry.readAt)}${entry.hadImage ? " · tenía foto" : ""}</span>
-        </div>
-      </div>
-      <p class="item__text" data-expand>${escapeHtml(entry.message)}</p>
-      <div class="item__actions">
-        <button class="btn btn--sm" type="button" data-copy-text="${escapeHtml(entry.id)}">${icon("copy")}Copiar</button>
-        <button class="btn btn--ghost btn--sm" type="button" data-forget="${escapeHtml(entry.id)}" title="Quitar" aria-label="Quitar">${icon("trash")}</button>
-      </div>
-    </article>`;
+    <button class="stamp" type="button" data-stamp="${escapeHtml(entry.id)}" style="animation-delay:${Math.min(index, 12) * 30}ms; --tilt:${((index * 37) % 9) - 4}deg">
+      ${sealSvg(entry.code)}
+      <strong>${escapeHtml(entry.title)}</strong>
+      <small>${formatDate(entry.readAt)}</small>
+    </button>`;
 }
 
 function render() {
@@ -154,6 +199,7 @@ function render() {
   qs("#readCount").textContent = read.length;
 
   renderMineMarkers(created);
+  renderTally();
 
   if (tab === "created") {
     list.innerHTML = created.length
@@ -161,8 +207,9 @@ function render() {
       : emptyState("inbox", "Todavía no dejaste ninguno", "Los Drops que crees aparecen acá con su estado y cuenta regresiva.");
   } else {
     list.innerHTML = read.length
-      ? read.map(renderRead).join("")
-      : emptyState("eye", "Nada leído todavía", "Cuando abras un Drop, queda una copia del texto acá.");
+      ? `<div class="passport">${read.map(renderStamp).join("")}</div>
+         <button class="btn btn--ghost btn--sm" type="button" data-clear-passport>${icon("trash")}Vaciar pasaporte</button>`
+      : emptyState("compass", "Tu pasaporte está vacío", "Cada Drop que abras deja acá su sello único y una copia del texto.");
   }
 
   tick();
@@ -186,10 +233,26 @@ function tick() {
 
 /* ---------- Acciones ---------- */
 async function handleClick(event) {
-  const expandable = event.target.closest("[data-expand]");
+  const stamp = event.target.closest("[data-stamp]");
 
-  if (expandable) {
-    expandable.classList.toggle("is-open");
+  if (stamp) {
+    const entry = store.inbox.all().find((item) => item.id === stamp.dataset.stamp);
+
+    if (entry) showStored(entry);
+
+    return;
+  }
+
+  if (event.target.closest("[data-clear-passport]")) {
+    const confirmed = await confirmAction({
+      title: "¿Vaciar el pasaporte?",
+      text: "Se borran los sellos y las copias de los mensajes que leíste. No se puede deshacer.",
+      confirmLabel: "Vaciar",
+      danger: true
+    });
+
+    if (confirmed) store.inbox.clear();
+
     return;
   }
 
@@ -206,8 +269,6 @@ async function handleClick(event) {
     focusOn(drop.latitude, drop.longitude);
     if (isMobile()) goto("map");
   } else if (data.delete && drop) deleteDrop(drop);
-  else if (data.copyText) copyText(store.inbox.all().find((item) => item.id === data.copyText)?.message || "", "Texto copiado.");
-  else if (data.forget) store.inbox.remove(data.forget);
 }
 
 async function deleteDrop(drop) {

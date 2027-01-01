@@ -18,7 +18,8 @@ function toCoords(position) {
     longitude: position.coords.longitude,
     accuracy: position.coords.accuracy,
     heading: position.coords.heading,
-    timestamp: position.timestamp
+    timestamp: position.timestamp,
+    receivedAt: Date.now()
   };
 
   lastKnownPosition = coords;
@@ -45,7 +46,7 @@ export function getLastKnownPosition() {
   return lastKnownPosition;
 }
 
-export function getCurrentPosition() {
+export function getCurrentPosition(overrides = {}) {
   return new Promise((resolve, reject) => {
     const blocked = preflight();
 
@@ -57,7 +58,7 @@ export function getCurrentPosition() {
     navigator.geolocation.getCurrentPosition(
       (position) => resolve(toCoords(position)),
       (error) => reject(toError(error)),
-      OPTIONS
+      { ...OPTIONS, ...overrides }
     );
   });
 }
@@ -78,6 +79,11 @@ export function watchPosition(onPosition, onError) {
   );
 
   return () => navigator.geolocation.clearWatch(id);
+}
+
+// Errores pasajeros (sin señal un momento): no justifican cortar un seguimiento.
+export function isTransientGeoError(error) {
+  return error?.message === "GEOLOCATION_TIMEOUT" || error?.message === "GEOLOCATION_POSITION_UNAVAILABLE";
 }
 
 export function isGeoError(error) {

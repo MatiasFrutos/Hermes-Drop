@@ -134,6 +134,36 @@
               </div>
             </div>
 
+            <details class="more" id="moreOptions">
+              <summary><i data-i="sparkle"></i><span>Más opciones<small>Pista pública, cápsula del tiempo, rastro, secreto</small></span><i data-i="chevron"></i></summary>
+
+              <div class="more__body">
+                <div class="field">
+                  <label for="dropHint">Pista pública <small>se ve antes de abrirlo</small></label>
+                  <input id="dropHint" name="hint" type="text" maxlength="140" placeholder="Ej: Buscá el banco rojo" autocomplete="off" />
+                </div>
+
+                <fieldset class="field">
+                  <legend>Cápsula del tiempo <small>cuándo se puede abrir</small></legend>
+                  <div class="chips" id="opensChips"></div>
+                </fieldset>
+
+                <div class="field">
+                  <label for="dropNext">Siguiente parada <small>arma un rastro</small></label>
+                  <div class="input-icon">
+                    <i data-i="compass"></i>
+                    <input id="dropNext" name="nextCode" type="text" maxlength="15" placeholder="Código del próximo Drop (HD-XXXXXX)" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+                  </div>
+                  <small class="hint">Quien lea este Drop recibe el rastreo hacia el siguiente. Creá primero el último.</small>
+                </div>
+
+                <label class="switch-row">
+                  <span><i data-i="eye"></i><span><strong>Secreto</strong><small>No aparece en búsquedas ni en el sonar. Solo con el código.</small></span></span>
+                  <input type="checkbox" class="switch" name="unlisted" id="dropUnlisted" />
+                </label>
+              </div>
+            </details>
+
             <div class="form__actions">
               <button class="btn btn--primary btn--lg" type="submit" id="createSubmit"><i data-i="send"></i><span>Dejar Drop</span></button>
               <button class="btn btn--ghost" type="reset">Limpiar</button>
@@ -148,7 +178,17 @@
             <p id="statsLine">Buscá Drops que puedas abrir desde donde estás.</p>
           </div>
 
-          <button class="btn btn--primary btn--lg btn--block" type="button" id="scanButton"><i data-i="radar"></i><span>Buscar Drops cercanos</span></button>
+          <div class="sonar" id="sonar">
+            <div class="sonar__scope" id="sonarScope" aria-hidden="true"></div>
+            <div class="sonar__info">
+              <strong id="sonarTitle">Sonar apagado</strong>
+              <span id="sonarText">Escaneá para ver qué hay a tu alcance y qué se esconde en 2 km.</span>
+              <div class="row-actions">
+                <button class="btn btn--primary" type="button" id="scanButton"><i data-i="radar"></i><span>Escanear</span></button>
+                <button class="btn" type="button" id="trackNearest" hidden><i data-i="arrow"></i>Rastrear el más cercano</button>
+              </div>
+            </div>
+          </div>
 
           <form class="code-form" id="codeForm">
             <label for="codeInput">¿Te pasaron un código?</label>
@@ -177,12 +217,18 @@
         <section class="view" data-view="mine" aria-labelledby="mineTitle" hidden>
           <div class="view__head">
             <h1 id="mineTitle">Mis Drops</h1>
-            <p>Se guardan solo en este dispositivo.</p>
+            <p>Lo que dejaste y los sellos que juntaste. Solo en este dispositivo.</p>
           </div>
+
+          <dl class="tally" id="mineTally">
+            <div><dd data-tally="live">0</dd><dt>Activos</dt></div>
+            <div><dd data-tally="reads">0</dd><dt>Lecturas</dt></div>
+            <div><dd data-tally="echoes">0</dd><dt>Ecos</dt></div>
+          </dl>
 
           <div class="segmented" id="mineTabs">
             <button type="button" class="is-active" data-mine-tab="created">Creados <b id="createdCount">0</b></button>
-            <button type="button" data-mine-tab="read">Leídos <b id="readCount">0</b></button>
+            <button type="button" data-mine-tab="read">Pasaporte <b id="readCount">0</b></button>
           </div>
 
           <div class="list" id="mineList"></div>
@@ -199,6 +245,15 @@
           <div class="view__head">
             <h1 id="toolsTitle">Herramientas</h1>
             <p>Ajustes y utilidades.</p>
+          </div>
+
+          <div class="card">
+            <h2><i data-i="note"></i>Bitácora</h2>
+            <dl class="tally tally--flat">
+              <div><dd data-log="created">0</dd><dt>Drops dejados</dt></div>
+              <div><dd data-log="stamps">0</dd><dt>Sellos</dt></div>
+              <div><dd data-log="walked">0 m</dd><dt>Rastreados</dt></div>
+            </dl>
           </div>
 
           <div class="card">
@@ -260,7 +315,7 @@
             <button class="btn btn--danger btn--sm" type="button" id="clearData"><i data-i="trash"></i>Borrar datos locales</button>
           </div>
 
-          <p class="foot">Hermes Drop · v0.2</p>
+          <p class="foot">Hermes Drop · v0.3</p>
         </section>
       </div>
     </aside>
@@ -305,25 +360,66 @@
 
   <!-- Mensaje desbloqueado -->
   <dialog class="dialog" id="messageDialog">
-    <div class="dialog__box">
+    <div class="dialog__box letter" id="letter">
+      <button class="icon-btn letter__close" type="button" data-close aria-label="Cerrar"><i data-i="x"></i></button>
+
+      <div class="letter__head">
+        <button class="letter__seal" type="button" id="messageSeal" aria-label="Romper el sello"></button>
+        <div>
+          <span class="eyebrow" id="messageEyebrow"></span>
+          <h2 id="messageTitle">Hermes Drop</h2>
+        </div>
+      </div>
+
+      <p class="letter__cta" id="messageCta">Tocá el sello para abrirlo</p>
+
+      <div class="letter__body" id="messageContent">
+        <img class="dialog__image" id="messageImage" alt="Imagen del Drop" hidden />
+        <p class="message" id="messageBody"></p>
+        <p class="note" id="messageNote"></p>
+
+        <button class="btn btn--primary btn--block" type="button" id="messageNext" hidden><i data-i="arrow"></i><span>Seguir el rastro: siguiente parada</span></button>
+
+        <form class="echo" id="echoForm" hidden>
+          <span class="label">Dejale un eco a quien lo escribió</span>
+          <div class="echo__reactions" id="echoReactions"></div>
+          <div class="code-form__row">
+            <input id="echoText" type="text" maxlength="200" placeholder="Unas palabras (opcional)" autocomplete="off" />
+            <button class="btn btn--primary" type="submit" id="echoSubmit"><i data-i="send"></i>Enviar</button>
+          </div>
+        </form>
+        <p class="note" id="echoDone" hidden></p>
+
+        <div class="row-actions">
+          <button class="btn btn--sm" type="button" id="messageCopy"><i data-i="copy"></i>Copiar texto</button>
+          <button class="btn btn--sm" type="button" id="messageReport"><i data-i="flag"></i>Reportar</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Rastreo frío/caliente -->
+  <dialog class="dialog" id="trackDialog">
+    <div class="dialog__box track" data-tone="0">
       <div class="dialog__head">
-        <div><span class="eyebrow" id="messageEyebrow"></span><h2 id="messageTitle">Hermes Drop</h2></div>
-        <button class="icon-btn" type="button" data-close aria-label="Cerrar"><i data-i="x"></i></button>
+        <div class="track__who"><span class="track__seal" id="trackSeal"></span><div><span class="eyebrow"><i data-i="arrow"></i>Rastreo</span><h2 id="trackTitle"></h2></div></div>
+        <button class="icon-btn" type="button" data-close aria-label="Detener rastreo"><i data-i="x"></i></button>
       </div>
-      <img class="dialog__image" id="messageImage" alt="Imagen del Drop" hidden />
-      <p class="message" id="messageBody"></p>
-      <p class="note" id="messageNote"></p>
-      <div class="row-actions">
-        <button class="btn btn--sm" type="button" id="messageCopy"><i data-i="copy"></i>Copiar texto</button>
-        <button class="btn btn--sm" type="button" id="messageReport"><i data-i="flag"></i>Reportar</button>
+      <div class="track__heat">
+        <strong id="trackWord">Buscando señal…</strong>
+        <span id="trackDistance">—</span>
       </div>
+      <div class="track__bar"><span id="trackFill"></span></div>
+      <p class="note" id="trackTrend"></p>
+      <button class="btn btn--primary btn--block" type="button" id="trackOpen" hidden><i data-i="unlock"></i><span>Abrir ahora</span></button>
+      <p class="note">El rastreo nunca muestra la posición exacta: solo si te acercás o te alejás.</p>
     </div>
   </dialog>
 
   <!-- Drop creado -->
   <dialog class="dialog" id="createdDialog">
     <div class="dialog__box dialog__box--center">
-      <div class="seal"><i data-i="check"></i></div>
+      <div class="ticket__seal" id="createdSeal"></div>
       <h2>Drop en su lugar</h2>
       <p>Compartí el enlace o el código. Solo se abre estando ahí.</p>
       <button class="code" type="button" id="createdCode" title="Copiar código"></button>

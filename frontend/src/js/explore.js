@@ -1,8 +1,10 @@
 "use strict";
 
 import { api, errorMessage } from "./api.js";
-import { isGeoError, watchPosition } from "./geo.js";
-import { focusOn, renderDropMarkers, setUserLocation } from "./map.js";
+import { getLastKnownPosition, isGeoError, isTransientGeoError, watchPosition } from "./geo.js";
+import { focusOn, renderDropMarkers, setSonarRing, setUserLocation } from "./map.js";
+import { sealSvg } from "./seal.js";
+import { startTracking } from "./tracker.js";
 import { goto, isMobile, locate, setLocationStatus } from "./session.js";
 import * as store from "./store.js";
 import {
@@ -28,6 +30,7 @@ const FILTERS = [
   ["locked", "Con clave"],
   ["image", "Con foto"]
 ];
+const REACTIONS = ["❤️", "😂", "😮", "🙏", "🔥", "🫶"];
 const ALERT_INTERVAL_MS = 15000;
 const CODE_PATTERN = /^HD-[A-Z0-9]{4,12}$/;
 
@@ -36,6 +39,9 @@ let filter = "all";
 let scanned = false;
 let pendingUnlock = null;
 let openedCode = null;
+let opened = null;
+let sonar = null;
+let reaction = "";
 
 let stopWatch = null;
 let lastAlertCheck = 0;
@@ -76,6 +82,24 @@ export function initExplore() {
     if (pendingUnlock) unlock(pendingUnlock, qs("#keywordInput").value);
   });
 
+  qs("#trackNearest").addEventListener("click", () => startTracking(null, () => scan()));
+
+  qs("#messageSeal").addEventListener("click", breakSeal);
+  qs("#messageNext").addEventListener("click", followTrail);
+
+  qs("#echoReactions").innerHTML = REACTIONS.map((emoji) => `<button type="button" data-reaction="${emoji}">${emoji}</button>`).join("");
+  qs("#echoReactions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-reaction]");
+
+    if (!button) return;
+
+    reaction = reaction === button.dataset.reaction ? "" : button.dataset.reaction;
+    qsa("#echoReactions [data-reaction]").forEach((item) => item.classList.toggle("is-active", item.dataset.reaction === reaction));
+  });
+  qs("#echoForm").addEventListener("submit", sendEcho);
+
+  renderSonar();
+
   qs("#messageCopy").addEventListener("click", () => copyText(qs("#messageBody").textContent, "Texto copiado."));
   qs("#messageReport").addEventListener("click", reportOpened);
 
@@ -111,8 +135,15 @@ export async function scan({ quiet = false } = {}) {
 
     const position = await locate({ center: !quiet });
 
-    setDrops(await api.nearby(position.latitude, position.longitude));
+    const [nearby, zone] = await Promise.all([
+      api.nearby(position.latitude, position.longitude),
+      api.sonar(position).catch(() => null)
+    ]);
+
+    sonar = zone;
     scanned = true;
+    setDrops(nearby);
+    setSonarRing(zone?.hidden ? position : null, zone?.nearestMeters || 0);
     renderList();
     loadStats();
 
@@ -137,6 +168,58 @@ function setDrops(next) {
 
   badge.hidden = !drops.length;
   badge.textContent = drops.length;
+  renderSonar();
+}
+
+/* ---------- Sonar ---------- */
+function bearing(from, to) {
+  const rad = Math.PI / 180;
+  const y = Math.sin((to.longitude - from.longitude) * rad) * Math.cos(to.latitude * rad);
+  const x =
+    Math.cos(from.latitude * rad) * Math.sin(to.latitude * rad) -
+    Math.sin(from.latitude * rad) * Math.cos(to.latitude * rad) * Math.cos((to.longitude - from.longitude) * rad);
+
+  return Math.atan2(y, x);
+}
+
+// Puntos: Drops a tu alcance, en su dirección real. Anillo punteado: distancia al más
+// cercano de los escondidos (está en algún lugar de ese círculo).
+function renderSonar() {
+  const me = getLastKnownPosition();
+  const blips = me
+    ? drops
+        .map((drop) => {
+          const angle = bearing(me, drop);
+          const radius = 7 + Math.min(drop.distanceMeters / 500, 1) * 16;
+
+          return `<circle class="sonar__blip" cx="${(50 + radius * Math.sin(angle)).toFixed(1)}" cy="${(50 - radius * Math.cos(angle)).toFixed(1)}" r="2.6"/>`;
+        })
+        .join("")
+    : "";
+  const ring =
+    sonar?.hidden && sonar.nearestMeters
+      ? `<circle class="sonar__far" cx="50" cy="50" r="${(26 + Math.min(sonar.nearestMeters / sonar.rangeMeters, 1) * 20).toFixed(1)}"/>`
+      : "";
+
+  qs("#sonarScope").innerHTML = `<svg viewBox="0 0 100 100"><circle class="sonar__ring" cx="50" cy="50" r="47"/><circle class="sonar__ring" cx="50" cy="50" r="24"/><path class="sonar__ring" d="M50 3v94M3 50h94"/>${ring}${blips}<circle class="sonar__me" cx="50" cy="50" r="2.4"/></svg><i class="sonar__sweep"></i>`;
+  qs("#sonar").classList.toggle("is-live", scanned);
+
+  if (!scanned) return;
+
+  qs("#sonarTitle").textContent = drops.length === 1 ? "1 Drop a tu alcance" : `${drops.length} Drops a tu alcance`;
+
+  if (!sonar) qs("#sonarText").textContent = "No se pudo leer la zona.";
+  else if (sonar.hidden)
+    qs("#sonarText").textContent = `${sonar.hidden === 1 ? "Hay 1 más escondido" : `Hay ${sonar.hidden} más escondidos`} en ${formatDistance(sonar.rangeMeters)}. El más cercano, a ~${formatDistance(sonar.nearestMeters)}.`;
+  else qs("#sonarText").textContent = `No hay nada más en ${formatDistance(sonar.rangeMeters)} a la redonda.`;
+
+  qs("#trackNearest").hidden = !sonar?.hidden;
+}
+
+function capsuleLeft(drop) {
+  const opensAt = drop.opensAt ? new Date(drop.opensAt).getTime() : 0;
+
+  return opensAt > Date.now() ? opensAt - Date.now() : 0;
 }
 
 function visibleDrops() {
@@ -151,6 +234,8 @@ function dropTags(drop) {
   const tags = [`<span class="tag">${icon(kindOf(drop.kind).icon)}${kindOf(drop.kind).label}</span>`];
 
   tags.push(drop.hasKeyword ? `<span class="tag tag--warn">${icon("lock")}Con clave</span>` : `<span class="tag tag--ok">${icon("unlock")}Abierto</span>`);
+
+  if (capsuleLeft(drop)) tags.push(`<span class="tag tag--warn">${icon("clock")}Cápsula: abre en ${formatLeft(capsuleLeft(drop))}</span>`);
 
   if (drop.hasImage) tags.push(`<span class="tag">${icon("image")}Foto</span>`);
 
@@ -176,16 +261,18 @@ function renderItem(drop, index = 0) {
   return `
     <article class="item" data-code="${code}" style="animation-delay:${Math.min(index, 8) * 35}ms">
       <div class="item__top">
-        <div class="item__icon">${icon(kindOf(drop.kind).icon)}</div>
+        <div class="item__seal">${sealSvg(drop.publicCode)}</div>
         <div class="item__main">
           <span class="item__title">${escapeHtml(drop.title)}</span>
           <span class="item__sub code-pill">${code}</span>
         </div>
         ${distance}
       </div>
+      ${drop.hint ? `<p class="item__hint">“${escapeHtml(drop.hint)}”</p>` : ""}
       ${dropTags(drop)}
       <div class="item__actions">
-        <button class="btn btn--primary" type="button" data-unlock="${code}">${icon(drop.hasKeyword ? "key" : "unlock")}<span>${reachable ? "Abrir" : "Acercate para abrir"}</span></button>
+        <button class="btn btn--primary" type="button" data-unlock="${code}">${icon(drop.hasKeyword ? "key" : "unlock")}<span>${capsuleLeft(drop) ? "Todavía sellada" : reachable ? "Abrir" : "Acercate para abrir"}</span></button>
+        ${reachable ? "" : `<button class="btn" type="button" data-track="${code}">${icon("arrow")}Rastrear</button>`}
         ${drop.latitude !== undefined ? `<button class="btn" type="button" data-locate="${code}" title="Ver en el mapa" aria-label="Ver en el mapa">${icon("map")}</button>` : ""}
         <button class="btn btn--ghost" type="button" data-report="${code}" title="Reportar" aria-label="Reportar">${icon("flag")}</button>
       </div>
@@ -210,9 +297,14 @@ function renderList() {
 }
 
 function handleListClick(event) {
-  const target = event.target.closest("[data-unlock], [data-locate], [data-report]");
+  const target = event.target.closest("[data-unlock], [data-locate], [data-report], [data-track]");
 
   if (!target) return;
+
+  if (target.dataset.track) {
+    trackCode(target.dataset.track);
+    return;
+  }
 
   if (target.dataset.unlock) openByCode(target.dataset.unlock, target);
   else if (target.dataset.report) report(target.dataset.report);
@@ -234,6 +326,11 @@ function findDrop(code) {
 function openByCode(code, button = null) {
   const drop = findDrop(code) || { publicCode: code, title: "Drop", hasKeyword: false };
 
+  if (capsuleLeft(drop)) {
+    showToast(`Esta cápsula se abre en ${formatLeft(capsuleLeft(drop))}.`, "warning");
+    return;
+  }
+
   if (drop.hasKeyword) {
     pendingUnlock = drop;
     qs("#keywordTitle").textContent = drop.title || "Palabra clave";
@@ -253,7 +350,7 @@ async function unlock(drop, keyword = "", button = null) {
     setButtonLoading(trigger, true, "Verificando…");
 
     const position = await locate({ center: false });
-    const opened = await api.unlock({
+    const unlocked = await api.unlock({
       publicCode: drop.publicCode,
       latitude: position.latitude,
       longitude: position.longitude,
@@ -262,8 +359,8 @@ async function unlock(drop, keyword = "", button = null) {
 
     pendingUnlock = null;
     closeDialog(qs("#keywordDialog"));
-    showMessage(opened);
-    afterRead(opened);
+    showMessage(unlocked);
+    afterRead(unlocked);
   } catch (error) {
     const code = error?.payload?.error;
 
@@ -274,6 +371,9 @@ async function unlock(drop, keyword = "", button = null) {
 
       closeDialog(qs("#keywordDialog"));
       showToast(`Estás a ${formatDistance(distanceMeters)}. Acercate a menos de ${radiusMeters} m.`, "warning");
+    } else if (code === "NOT_YET_OPEN") {
+      closeDialog(qs("#keywordDialog"));
+      showToast(`Esta cápsula se abre en ${formatLeft(new Date(error.payload.opensAt).getTime() - Date.now())}.`, "warning");
     } else if (code === "INVALID_KEYWORD") {
       if (!qs("#keywordDialog").open) {
         pendingUnlock = { ...drop, hasKeyword: true };
@@ -293,31 +393,104 @@ async function unlock(drop, keyword = "", button = null) {
   }
 }
 
-function showMessage(opened) {
-  const kind = kindOf(opened.kind);
+function trackCode(code) {
+  const drop = findDrop(code) || { publicCode: code, title: code };
 
-  openedCode = opened.deletedAfterRead ? null : opened.publicCode;
+  startTracking({ code, title: drop.title }, () => openByCode(code));
+}
 
-  qs("#messageEyebrow").innerHTML = `${icon(kind.icon)}${kind.label} · desbloqueado a ${formatDistance(opened.distanceMeters)}`;
-  qs("#messageTitle").textContent = opened.title;
-  qs("#messageBody").textContent = opened.message;
-  qs("#messageNote").textContent = opened.deletedAfterRead
-    ? "Este Drop se autodestruyó al leerlo. Quedó una copia en “Mis Drops → Leídos”, solo en tu dispositivo."
-    : opened.readsLeft === null
-      ? "Este Drop sigue disponible hasta que expire."
-      : `Quedan ${opened.readsLeft} lectura(s) antes de que se autodestruya.`;
-  qs("#messageReport").hidden = opened.deletedAfterRead;
+// Muestra la carta. Con sealed=true hay que romper el sello para leerla.
+function showMessage(message, { sealed = true } = {}) {
+  const kind = kindOf(message.kind);
+  const fresh = Boolean(message.replyToken);
+
+  opened = message;
+  openedCode = fresh && !message.deletedAfterRead ? message.publicCode : null;
+  reaction = "";
+
+  qs("#messageSeal").innerHTML = sealSvg(message.publicCode);
+  qs("#messageEyebrow").innerHTML = `${icon(kind.icon)}${kind.label}${fresh ? ` · abierto a ${formatDistance(message.distanceMeters)}` : ""}`;
+  qs("#messageTitle").textContent = message.title;
+  qs("#messageBody").textContent = message.message;
+  qs("#messageNote").textContent = !fresh
+    ? `Copia guardada en tu pasaporte${message.hadImage ? " (la foto no se guarda)" : ""}.`
+    : message.deletedAfterRead
+      ? "Este Drop se autodestruyó al leerlo. El texto quedó en tu pasaporte, solo en este dispositivo."
+      : message.readsLeft === null
+        ? "Este Drop sigue disponible hasta que expire."
+        : `Quedan ${message.readsLeft} lectura(s) antes de que se autodestruya.`;
+
+  qs("#messageReport").hidden = !openedCode;
+  qs("#messageNext").hidden = !message.nextCode;
+  qs("#echoForm").hidden = !fresh;
+  qs("#echoDone").hidden = true;
+  qs("#echoText").value = "";
+  qsa("#echoReactions [data-reaction]").forEach((item) => item.classList.remove("is-active"));
 
   const image = qs("#messageImage");
 
-  image.hidden = !opened.imageDataUrl;
+  image.hidden = !message.imageDataUrl;
 
-  if (opened.imageDataUrl) image.src = opened.imageDataUrl;
+  if (message.imageDataUrl) image.src = message.imageDataUrl;
   else image.removeAttribute("src");
 
+  qs("#letter").classList.toggle("is-sealed", sealed);
+  qs("#letter").classList.remove("is-breaking");
   openDialog(qs("#messageDialog"));
+}
 
-  if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+function breakSeal() {
+  const letter = qs("#letter");
+
+  if (!letter.classList.contains("is-sealed")) return;
+
+  letter.classList.add("is-breaking");
+
+  if (navigator.vibrate) navigator.vibrate([20, 30, 70]);
+
+  window.setTimeout(() => letter.classList.remove("is-sealed", "is-breaking"), 420);
+}
+
+// Abre una copia guardada en el pasaporte.
+export function showStored(entry) {
+  showMessage({ ...entry, publicCode: entry.code }, { sealed: false });
+}
+
+function followTrail() {
+  const code = opened?.nextCode;
+
+  if (!code) return;
+
+  closeDialog(qs("#messageDialog"));
+  qs("#codeInput").value = code;
+  goto("explore");
+  peek(code);
+  startTracking({ code, title: "Siguiente parada" }, () => openByCode(code));
+}
+
+async function sendEcho(event) {
+  event.preventDefault();
+
+  const reply = qs("#echoText").value.trim();
+
+  if (!reaction && !reply) {
+    showToast("Elegí una reacción o escribí algo.", "warning");
+    return;
+  }
+
+  const button = qs("#echoSubmit");
+
+  try {
+    setButtonLoading(button, true, "…");
+    await api.echo({ replyToken: opened.replyToken, reaction, reply });
+    qs("#echoForm").hidden = true;
+    qs("#echoDone").hidden = false;
+    qs("#echoDone").textContent = `Eco enviado ${reaction}. Quien lo escribió lo va a ver en sus Drops.`;
+  } catch (error) {
+    showToast(errorMessage(error, "No se pudo enviar el eco."), "danger");
+  } finally {
+    setButtonLoading(button, false);
+  }
 }
 
 function afterRead(opened) {
@@ -328,6 +501,7 @@ function afterRead(opened) {
     kind: opened.kind,
     message: opened.message,
     hadImage: Boolean(opened.imageDataUrl),
+    nextCode: opened.nextCode || null,
     readAt: Date.now()
   });
 
@@ -454,7 +628,7 @@ export function setAlerts(enabled, { silent = false } = {}) {
   lastAlertCheck = 0;
 
   stopWatch = watchPosition(handleAlertPosition, (error) => {
-    if (error.message === "GEOLOCATION_TIMEOUT") return;
+    if (isTransientGeoError(error)) return;
 
     setAlerts(false, { silent: true });
     setLocationStatus("Sin ubicación", "error");
@@ -491,8 +665,9 @@ async function handleAlertPosition(position) {
     const next = await api.nearby(position.latitude, position.longitude);
     const fresh = next.filter((drop) => !knownCodes.has(drop.publicCode));
 
-    setDrops(next);
     scanned = true;
+    sonar = await api.sonar(position).catch(() => sonar);
+    setDrops(next);
     renderList();
 
     if (!fresh.length) return;

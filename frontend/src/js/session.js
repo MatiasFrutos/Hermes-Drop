@@ -1,11 +1,13 @@
 "use strict";
 
-import { formatGeoError, getCurrentPosition } from "./geo.js";
+import { formatGeoError, getCurrentPosition, getLastKnownPosition } from "./geo.js";
 import { invalidateMap, setUserLocation } from "./map.js";
 import { qs, qsa, showToast } from "./ui.js";
 
 const VIEWS = ["create", "explore", "map", "mine", "tools"];
 const mobileQuery = window.matchMedia("(max-width: 860px)");
+
+const FRESH_MS = 6000;
 
 let current = "create";
 
@@ -56,6 +58,16 @@ export function setLocationStatus(text, state = "") {
 
 // Pide la ubicación, actualiza el chip y el mapa. Lanza el error de geolocalización.
 export async function locate({ center = true, silent = false } = {}) {
+  const recent = getLastKnownPosition();
+
+  // Si el rastreo o las alertas acaban de leer el GPS, se reutiliza esa lectura.
+  if (recent && Date.now() - recent.receivedAt < FRESH_MS) {
+    setUserLocation(recent, { center });
+    setLocationStatus(`±${Math.round(recent.accuracy)} m`, "ok");
+
+    return recent;
+  }
+
   setLocationStatus("Ubicando…");
 
   try {

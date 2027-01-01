@@ -116,7 +116,7 @@ export function confirmAction({ title, text, confirmLabel = "Confirmar", danger 
 export function formatDistance(meters) {
   const value = Number(meters) || 0;
 
-  return value >= 1000 ? `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)} km` : `${Math.round(value)} m`;
+  return value >= 1000 ? `${(value / 1000).toFixed(value >= 10000 ? 0 : 1).replace(".0", "")} km` : `${Math.round(value)} m`;
 }
 
 export function formatLeft(ms) {

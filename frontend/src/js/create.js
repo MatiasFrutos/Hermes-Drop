@@ -4,6 +4,7 @@ import { api, errorMessage } from "./api.js";
 import { isGeoError } from "./geo.js";
 import { clearPickedLocation, getPickedLocation, setMapPickMode, setPickedRadius } from "./map.js";
 import { goto, isMobile, locate } from "./session.js";
+import { sealSvg } from "./seal.js";
 import * as store from "./store.js";
 import { KINDS, copyText, dropLink, escapeHtml, icon, openDialog, qs, qsa, setButtonLoading, shareDrop, showToast } from "./ui.js";
 
@@ -20,6 +21,12 @@ const READS = [
   [5, "5 veces"],
   [20, "20 veces"],
   [0, "Sin límite"]
+];
+const OPENS = [
+  [0, "Ahora"],
+  [60, "En 1 h"],
+  [1440, "Mañana"],
+  [4320, "En 3 días"]
 ];
 const TEMPLATES = [
   ["Pista", "pista", "Mirá hacia arriba. La respuesta está más cerca de lo que pensás."],
@@ -50,6 +57,8 @@ export function initCreate() {
   qs("#radiusChips").innerHTML = RADII.map((meters) => chip("radiusMeters", meters, `${meters} m`, meters === 50)).join("");
   qs("#durationChips").innerHTML = DURATIONS.map(([minutes, label]) => chip("durationMinutes", minutes, label, minutes === 1440)).join("");
   qs("#readsChips").innerHTML = READS.map(([count, label]) => chip("maxReads", count, label, count === 1)).join("");
+
+  qs("#opensChips").innerHTML = OPENS.map(([minutes, label]) => chip("opensInMinutes", minutes, label, minutes === 0)).join("");
 
   qs("#quickRow").innerHTML =
     TEMPLATES.map(([label], index) => `<button type="button" data-template="${index}">${label}</button>`).join("") +
@@ -293,8 +302,17 @@ async function handleSubmit(event) {
       durationMinutes: Number(data.get("durationMinutes") || 1440),
       maxReads: Number(data.get("maxReads") ?? 1),
       keyword: String(data.get("keyword") || "").trim(),
+      hint: String(data.get("hint") || "").trim(),
+      opensInMinutes: Number(data.get("opensInMinutes") || 0),
+      nextCode: String(data.get("nextCode") || "").trim().toUpperCase(),
+      unlisted: data.get("unlisted") === "on",
       imageDataUrl
     };
+
+    if (payload.opensInMinutes >= payload.durationMinutes) {
+      showToast("La cápsula tiene que abrirse antes de que el Drop expire. Subí la duración.", "warning");
+      return;
+    }
 
     const drop = await api.createDrop(payload);
 
@@ -308,6 +326,9 @@ async function handleSubmit(event) {
       radiusMeters: drop.radiusMeters,
       latitude: drop.latitude,
       longitude: drop.longitude,
+      unlisted: drop.unlisted,
+      nextCode: drop.nextCode,
+      opensAt: drop.opensAt ? new Date(drop.opensAt).getTime() : null,
       createdAt: new Date(drop.createdAt).getTime(),
       expiresAt: new Date(drop.expiresAt).getTime()
     });
@@ -325,6 +346,8 @@ async function handleSubmit(event) {
 
 function showCreated() {
   qs("#createdCode").textContent = lastCreated.code;
+  qs("#createdSeal").innerHTML = sealSvg(lastCreated.code);
+  qs("#moreOptions").open = false;
   openDialog(qs("#createdDialog"));
 
   if (navigator.vibrate) navigator.vibrate(40);

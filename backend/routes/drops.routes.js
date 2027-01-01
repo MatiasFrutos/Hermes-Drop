@@ -6,6 +6,9 @@ import {
   createDropController,
   deleteExpiredDropsController,
   deleteOwnDropController,
+  getActivityController,
+  getSonarController,
+  leaveEchoController,
   getDropsStatusController,
   getNearbyDropsController,
   getStatsController,
@@ -21,11 +24,14 @@ const router = Router();
 router.post("/", createDropRateLimit, createDropController);
 
 router.get("/nearby", readRateLimit, getNearbyDropsController);
+router.get("/sonar", readRateLimit, getSonarController);
 router.get("/stats", readRateLimit, getStatsController);
 router.get("/peek/:code", readRateLimit, peekDropController);
 
 router.post("/unlock", unlockRateLimit, unlockDropController);
 router.post("/report", unlockRateLimit, reportDropController);
+router.post("/echo", unlockRateLimit, leaveEchoController);
+router.post("/activity", readRateLimit, getActivityController);
 router.post("/status", readRateLimit, getDropsStatusController);
 
 router.delete("/expired", unlockRateLimit, deleteExpiredDropsController);

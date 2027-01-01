@@ -6,6 +6,7 @@ import { initMap, invalidateMap } from "./map.js";
 import { initMine } from "./mine.js";
 import { goto, locate } from "./session.js";
 import { initTools, toggleTheme } from "./tools.js";
+import { initTracker } from "./tracker.js";
 import { bindDialogs, closeDialog, escapeHtml, hydrateIcons, icon, openDialog, qs, qsa } from "./ui.js";
 
 const COMMANDS = [
@@ -16,6 +17,7 @@ const COMMANDS = [
   { icon: "map", label: "Ver el mapa", run: () => goto("map") },
   { icon: "crosshair", label: "Actualizar mi ubicación", run: () => locate().catch(() => {}) },
   { icon: "bell", label: "Activar o desactivar alertas de cercanía", run: () => setAlerts(!alertsOn()) },
+  { icon: "arrow", label: "Rastrear el Drop más cercano", run: () => trackNearest() },
   { icon: "ruler", label: "Medir distancia en el mapa", run: () => qs("#measureStart").click() },
   { icon: "moon", label: "Cambiar tema claro/oscuro", run: () => toggleTheme() },
   { icon: "sliders", label: "Herramientas y ajustes", run: () => goto("tools") }
@@ -34,6 +36,12 @@ function runScan() {
   scan();
 }
 
+function trackNearest() {
+  goto("explore");
+  qs("#trackNearest").hidden = false;
+  qs("#trackNearest").click();
+}
+
 function focusCode() {
   goto("explore");
   qs("#codeInput").focus();
@@ -46,6 +54,7 @@ function initApp() {
   if (!initMap()) qs("#mapFallback").hidden = false;
 
   initTools();
+  initTracker();
   initCreate();
   initExplore();
   initMine();

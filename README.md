@@ -10,10 +10,17 @@
 
 - **Crear un Drop:** texto, tipo (nota, pista, regalo, recuerdo, aviso), foto opcional, radio de lectura, duración, cantidad de lecturas y palabra clave opcional.
 - **Dónde:** tu posición GPS o un punto elegido en el mapa.
-- **Explorar:** busca los Drops que podés abrir desde donde estás; filtros y alertas de cercanía.
-- **Compartir:** cada Drop tiene un código (`HD-XXXXXX`) y un enlace (`/?d=HD-XXXXXX`). Quien lo recibe ve a qué distancia está.
-- **Mis Drops:** estado en vivo (lecturas, tiempo restante), borrar del servidor, copia local de lo que leíste, exportar/importar.
-- **Herramientas:** tema claro/oscuro, color de acento, medir distancias en el mapa, capas, paleta de comandos (`Ctrl+K`).
+- **Sonar:** muestra los Drops a tu alcance y cuántos hay escondidos en 2 km, sin revelar dónde.
+- **Rastreo frío/caliente:** te guía hasta un Drop diciendo solo si te acercás o te alejás.
+- **Cápsula del tiempo:** un Drop que no se puede abrir hasta cierta hora.
+- **Rastros:** un Drop puede llevar al siguiente y armar una búsqueda del tesoro.
+- **Secretos:** Drops que no aparecen en búsquedas ni en el sonar; solo con el código.
+- **Pista pública:** una frase visible antes de abrirlo.
+- **Sellos:** cada código genera un sello único. Para leer hay que romperlo.
+- **Ecos:** quien lee puede dejar una reacción y unas palabras; el autor ve cada lectura.
+- **Pasaporte:** los sellos de todo lo que abriste, con una copia del texto, solo en tu dispositivo.
+- **Compartir:** cada Drop tiene un código (`HD-XXXXXX`) y un enlace (`/?d=HD-XXXXXX`).
+- **Herramientas:** tema claro/oscuro, color de acento, medir distancias, capas del mapa, bitácora, paleta de comandos (`Ctrl+K`).
 - **App instalable (PWA)** con vista móvil propia.
 
 ## Tecnología
@@ -68,6 +75,9 @@ Para actualizar después: `git pull && npm ci --omit=dev && pm2 reload hermes-dr
 | `GET` | `/api/drops/nearby?lat&lng` | Drops que se pueden abrir desde esa posición. |
 | `GET` | `/api/drops/peek/:code?lat&lng` | Datos públicos de un Drop y distancia. |
 | `POST` | `/api/drops/unlock` | Abrir un Drop (`publicCode`, `latitude`, `longitude`, `keyword`). |
+| `GET` | `/api/drops/sonar?lat&lng` | Cantidad de Drops en 2 km y distancia al más cercano (sin posiciones). |
+| `POST` | `/api/drops/echo` | Reacción o respuesta del lector (`replyToken`). |
+| `POST` | `/api/drops/activity` | Lecturas y ecos de Drops propios (`code` + `ownerToken`). |
 | `POST` | `/api/drops/status` | Estado de una lista de códigos. |
 | `POST` | `/api/drops/report` | Reportar un Drop. |
 | `DELETE` | `/api/drops/:code` | Borrar un Drop propio (`ownerToken`). |

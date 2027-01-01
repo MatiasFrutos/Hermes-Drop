@@ -1,6 +1,6 @@
 {
   "name": "hermes-drop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Hermes Drop - Mensajería geolocalizada sin login, con rango, expiración y clave opcional.",
   "main": "backend/server.js",
   "type": "module",

@@ -4,6 +4,9 @@ import {
   createDropService,
   deleteExpiredDropsService,
   deleteOwnDropService,
+  getActivityService,
+  getSonarService,
+  leaveEchoService,
   getDropsStatusService,
   getNearbyDropsService,
   getStatsService,
@@ -13,7 +16,9 @@ import {
 } from "../services/drops.service.js";
 
 import {
+  validateActivityPayload,
   validateCreateDropPayload,
+  validateEchoPayload,
   validateNearbyPayload,
   validateOwnerDeletePayload,
   validatePeekPayload,
@@ -59,6 +64,24 @@ export const getNearbyDropsController = handle({
   validate: (request) => validateNearbyPayload(request.query),
   run: (data) => getNearbyDropsService(data),
   message: "Drops cercanos obtenidos correctamente."
+});
+
+export const getSonarController = handle({
+  validate: (request) => validateNearbyPayload(request.query),
+  run: (data) => getSonarService(data),
+  message: "Sonar obtenido."
+});
+
+export const leaveEchoController = handle({
+  validate: (request) => validateEchoPayload(request.body || {}),
+  run: (data) => leaveEchoService(data),
+  message: "Eco enviado."
+});
+
+export const getActivityController = handle({
+  validate: (request) => validateActivityPayload(request.body || {}),
+  run: (data) => (data.drops.length ? getActivityService(data.drops) : {}),
+  message: "Actividad obtenida."
 });
 
 export const unlockDropController = handle({

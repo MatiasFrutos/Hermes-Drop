@@ -31,5 +31,9 @@ export function errorHandler(error, request, response, next) {
     body.radiusMeters = error.radiusMeters;
   }
 
+  if (error.opensAt !== undefined) {
+    body.opensAt = error.opensAt;
+  }
+
   response.status(statusCode).json(body);
 }

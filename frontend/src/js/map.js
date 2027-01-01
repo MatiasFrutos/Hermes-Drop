@@ -148,6 +148,7 @@ export function renderDropMarkers(drops = []) {
       .bindPopup(
         `<div class="map-pop">
           <strong>${escapeHtml(drop.title)}</strong>
+          ${drop.hint ? `<em>“${escapeHtml(drop.hint)}”</em>` : ""}
           <span>${kind.label} · a ${formatDistance(drop.distanceMeters)} · radio ${drop.radiusMeters} m</span>
           <button class="btn btn--primary btn--sm" type="button" data-open-drop="${escapeHtml(drop.publicCode)}">${icon(drop.hasKeyword ? "lock" : "unlock")}Abrir</button>
         </div>`
@@ -169,6 +170,26 @@ export function renderMineMarkers(drops = []) {
         .bindPopup(`<div class="map-pop"><strong>${escapeHtml(drop.title || "Drop sin título")}</strong><span>Tuyo · ${escapeHtml(drop.code)}</span></div>`)
         .addTo(mineLayer);
     });
+}
+
+// Anillo del sonar: el Drop oculto más cercano está en algún punto de este círculo.
+let sonarRing = null;
+
+export function setSonarRing(position, metersAway = 0) {
+  sonarRing?.remove();
+  sonarRing = null;
+
+  if (!map || !position || !metersAway) return;
+
+  sonarRing = L.circle([position.latitude, position.longitude], {
+    radius: metersAway,
+    weight: 1.5,
+    dashArray: "3 9",
+    opacity: 0.8,
+    fill: false,
+    color: accent(),
+    interactive: false
+  }).addTo(map);
 }
 
 /* ---------- Capas ---------- */

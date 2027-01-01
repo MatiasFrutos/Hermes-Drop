@@ -25,6 +25,7 @@ export function initTools() {
   bindMapTools();
   bindBanner();
   bindInstall();
+  bindLog();
 
   qs("#clearData").addEventListener("click", async () => {
     const confirmed = await confirmAction({
@@ -39,6 +40,20 @@ export function initTools() {
     store.clearAll();
     window.location.reload();
   });
+}
+
+/* ---------- Bitácora ---------- */
+function bindLog() {
+  const paint = () => {
+    const walked = Number(store.read("walked", 0));
+
+    qs('[data-log="created"]').textContent = store.mine.all().length;
+    qs('[data-log="stamps"]').textContent = store.inbox.all().length;
+    qs('[data-log="walked"]').textContent = formatDistance(walked);
+  };
+
+  ["hermes:mine", "hermes:inbox", "hermes:view"].forEach((name) => window.addEventListener(name, paint));
+  paint();
 }
 
 /* ---------- Tema ---------- */
